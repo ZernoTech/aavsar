@@ -1,0 +1,45 @@
+-- Run once with psql as the local administrator after V3.
+\set ON_ERROR_STOP on
+BEGIN;
+DO $$
+BEGIN
+    IF current_database() <> 'aavsar_db' THEN
+        RAISE EXCEPTION 'Expected aavsar_db';
+    END IF;
+END $$;
+
+-- Fail if the cluster already has a role with this name.
+CREATE ROLE aavsar_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+    NOINHERIT NOREPLICATION NOBYPASSRLS;
+GRANT CONNECT ON DATABASE aavsar_db TO aavsar_runtime;
+GRANT USAGE ON SCHEMA public TO aavsar_runtime;
+GRANT SELECT ON public.tenants, public.app_users, public.tenant_memberships,
+    public.roles, public.permissions, public.role_permissions TO aavsar_runtime;
+GRANT EXECUTE ON FUNCTION public.aavsar_user_id(), public.aavsar_tenant_id() TO aavsar_runtime;
+GRANT EXECUTE ON FUNCTION public.request_owner(text,text), public.activate_owner(text,text),
+    public.owner_login(text) TO aavsar_runtime;
+
+SET LOCAL ROLE aavsar_runtime;
+DO $$
+BEGIN
+    IF NOT row_security_active('public.tenants')
+       OR NOT row_security_active('public.tenant_memberships')
+       OR NOT row_security_active('public.app_users')
+       OR EXISTS (SELECT FROM public.tenants)
+       OR EXISTS (SELECT FROM public.tenant_memberships)
+       OR EXISTS (SELECT FROM public.app_users) THEN
+        RAISE EXCEPTION 'Tenant isolation check failed';
+    END IF;
+END $$;
+RESET ROLE;
+SET LOCAL password_encryption = 'scram-sha-256';
+\echo Choose a NEW password for aavsar_runtime. Enter it twice.
+\password aavsar_runtime
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_authid
+                   WHERE rolname = 'aavsar_runtime' AND rolpassword IS NOT NULL) THEN
+        RAISE EXCEPTION 'Password missing';
+    END IF;
+END $$;
+COMMIT;

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aavsar | Venue owners</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f5ee;color:#123e36;font:16px/1.5 system-ui}
+main{max-width:960px;margin:9vh auto;display:grid;grid-template-columns:1fr 1fr;padding:22px}
+header,section{padding:clamp(24px,5vw,55px)}header{background:#103e36;color:#f6eed6;border-radius:22px 0 0 22px}
+header b{font:32px Georgia}h1{font:clamp(38px,5vw,58px)/1.08 Georgia;margin:60px 0 20px}
+header p{color:#d2e1d8}section{background:white;border-radius:0 22px 22px 0}
+button,input{font:inherit;border:1px solid #c9d5cd;padding:12px;border-radius:8px;width:100%;color:inherit}
+button{background:#145447;color:white;cursor:pointer;font-weight:600}button:disabled{opacity:.6}
+nav{display:flex;gap:6px}nav button{background:white;color:#145447;padding:8px 4px;font-size:14px}
+nav button[aria-pressed=true]{background:#edf4ee;border-color:#145447}
+label{display:block;font-size:14px;font-weight:600;margin:18px 0}input{margin-top:6px;font-weight:400}
+h2{font:30px Georgia}#notice{font-size:14px}#details{overflow-wrap:anywhere}
+@media(max-width:680px){main{display:block;margin:0 auto}header{border-radius:18px 18px 0 0}section{border-radius:0 0 18px 18px}h1{margin-top:20px}}
+</style>
+<main>
+<header><b>Aavsar</b><h1>Your venue,<br>your workspace.</h1>
+<p>Register your business or activate an invitation from your administrator.</p>
+<p>Your <strong>30-day free trial</strong> starts when you activate your account.</p></header>
+<section>
+<nav><button data-tab="register">Register</button><button data-tab="activate">Activate</button><button data-tab="login">Sign in</button></nav>
+<form id="register" method="post"><h2>Register your venue</h2>
+<label>Business name<input required name="business" maxlength="150" autocomplete="organization"></label>
+<label>Owner email<input required type="email" name="email" maxlength="254" autocomplete="email"></label>
+<button>Request activation</button></form>
+<form id="activate" method="post" hidden><h2>Activate account</h2>
+<label>One-time code<input name="code" required autocomplete="one-time-code"></label>
+<label>Create password · 15–128 characters<input type="password" name="password" minlength="15" maxlength="128" required autocomplete="new-password"></label>
+<button>Start my 30-day trial</button></form>
+<form id="login" method="post" hidden><h2>Welcome back</h2>
+<label>Email<input required type="email" name="username" autocomplete="username"></label>
+<label>Password<input type="password" name="password" required autocomplete="current-password"></label>
+<button>Sign in</button></form>
+<form id="logout" method="post" hidden><h2 id="business"></h2><p id="details"></p><button>Sign out</button></form>
+<p id="notice" role="status"></p>
+</section></main>
+<script>
+const root='/api/auth/', el=id=>document.getElementById(id)
+function show(mode,message=''){
+ document.querySelector('nav').hidden=mode==='logout'
+ for(const button of document.querySelectorAll('[data-tab]'))button.setAttribute('aria-pressed',button.dataset.tab===mode)
+ for(const form of document.forms)form.hidden=form.id!==mode
+ el('notice').textContent=message
+}
+for(const button of document.querySelectorAll('[data-tab]'))button.onclick=()=>show(button.dataset.tab)
+async function account(){
+ const response=await fetch(root+'me')
+ if(!response.ok)return false
+ const me=await response.json()
+ el('business').textContent=me.name
+ el('details').textContent=me.email+' · Owner · Trial '+(me.trial_active?'ends ':'ended ')+new Date(me.trial_ends_at).toLocaleString()
+ show('logout')
+ return true
+}
+for(const form of document.forms)form.onsubmit=async event=>{
+ event.preventDefault()
+ const submit=form.querySelector('button'), mode=form.id
+ submit.disabled=true
+ try{
+ const {token}=await (await fetch(root+'csrf')).json()
+ const data=new FormData(form)
+ const urlencoded=mode==='login'||mode==='logout'
+ const response=await fetch(root+mode,{method:'POST',headers:{'X-CSRF-TOKEN':token,
+ 'Content-Type':urlencoded?'application/x-www-form-urlencoded':'application/json'},
+ body:urlencoded?new URLSearchParams(data):JSON.stringify(Object.fromEntries(data))})
+ if(!response.ok){show(mode,mode==='login'?'Sign-in failed. Check your email and password.':mode==='activate'?'Check your password and code. Codes expire after 24 hours and work once.':'Request failed. Check the details and try again.');return}
+ form.reset()
+ if(mode==='register')show('activate','Ask your administrator for a code after they verify your email. This local version does not send email.')
+ if(mode==='activate')show('login','Account activated. Sign in to see your trial dates.')
+ if(mode==='login'&&!await account())show('login','Unable to load your account.')
+ if(mode==='logout')show('login','Signed out.')
+ }catch{show(mode,'Unable to reach Aavsar. Please retry.')}finally{submit.disabled=false}
+}
+show('register')
+account().catch(()=>show('register','Unable to reach Aavsar.'))
+</script>
+</html>

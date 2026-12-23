@@ -1,0 +1,51 @@
+package com.zernotech.aavsar.auth;
+
+import java.util.UUID;
+import org.springframework.context.annotation.*;
+import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.userdetails.*;
+import org.springframework.security.crypto.password.*;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+class OwnerSecurity {
+    @Bean
+    PasswordEncoder passwords() {
+        return new Pbkdf2PasswordEncoder("", 16, 600000,
+                Pbkdf2PasswordEncoder.SecretKeyFactoryAlgorithm.PBKDF2WithHmacSHA256);
+    }
+
+    @Bean
+    UserDetailsService owners(JdbcTemplate db, Environment env) {
+        return email -> {
+            if (!env.matchesProfiles("runtime") || email.length() > 254)
+                throw new UsernameNotFoundException("Unknown owner");
+            return db.query("select * from public.owner_login(?)", (row, i) ->
+                    User.withUsername(row.getObject("account_id", UUID.class) + ":" +
+                            row.getObject("business_id", UUID.class))
+                        .password(row.getString("encoded")).roles("OWNER").build(), email)
+                    .stream().findFirst().orElseThrow(() -> new UsernameNotFoundException("Unknown owner"));
+        };
+    }
+
+    @Bean
+    SecurityFilterChain security(HttpSecurity http, Environment env) throws Exception {
+        if (!env.matchesProfiles("runtime")) {
+            return http.authorizeHttpRequests(a -> a.requestMatchers("/api/health").permitAll()
+                    .anyRequest().denyAll()).build();
+        }
+        return http.authorizeHttpRequests(a -> a
+                .requestMatchers("/api/health", "/owner.html", "/api/auth/csrf",
+                        "/api/auth/register", "/api/auth/activate", "/error").permitAll()
+                .requestMatchers("/api/auth/me").hasRole("OWNER").anyRequest().denyAll())
+            .formLogin(f -> f.loginPage("/owner.html").loginProcessingUrl("/api/auth/login")
+                .successHandler((req,res,auth) -> res.setStatus(204))
+                .failureHandler((req,res,ex) -> res.setStatus(401)).permitAll())
+            .logout(l -> l.logoutUrl("/api/auth/logout")
+                .logoutSuccessHandler((req,res,auth) -> res.setStatus(204)))
+            .exceptionHandling(e -> e.authenticationEntryPoint((req,res,ex) -> res.setStatus(401)))
+            .build();
+    }
+}
