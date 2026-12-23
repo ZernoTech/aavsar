@@ -473,3 +473,60 @@ dd {
     padding: 24px;
   }
 }
+
+.venues .row {
+  flex-wrap: wrap;
+}
+.venues button {
+  flex-shrink: 0;
+}
+.venues button:disabled {
+  opacity: 0.55;
+}
+.location {
+  margin-top: 22px;
+}
+.location h2,
+.location small,
+.venues small,
+.hall > div {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.stats {
+  margin: 24px 0 14px;
+}
+.hall {
+  border-top: 1px solid var(--line);
+  padding: 18px 0 8px;
+}
+.hall b {
+  font: 600 18px "DM Sans Variable";
+  letter-spacing: 0;
+  margin-right: 12px;
+}
+.hall strong {
+  background: #eeeae0;
+  color: #695933;
+}
+.hall button,
+.location button {
+  font-size: 14px;
+  gap: 6px;
+  padding: 8px 0;
+}
+.hall button svg,
+.location button svg {
+  width: 16px;
+}
+@media (max-width: 660px) {
+  nav button {
+    font-size: 12px;
+  }
+  .hall .row {
+    gap: 22px;
+  }
+  .venues .primary {
+    padding: 10px 14px;
+  }
+}

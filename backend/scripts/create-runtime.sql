@@ -1,4 +1,4 @@
--- Run once with psql as the local administrator after V3.
+-- Run once with psql as the local administrator after V4.
 \set ON_ERROR_STOP on
 BEGIN;
 DO $$
@@ -13,6 +13,8 @@ CREATE ROLE aavsar_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
     NOINHERIT NOREPLICATION NOBYPASSRLS;
 GRANT CONNECT ON DATABASE aavsar_db TO aavsar_runtime;
 GRANT USAGE ON SCHEMA public TO aavsar_runtime;
+GRANT SELECT, INSERT(name,address), UPDATE(name,address) ON public.venues TO aavsar_runtime;
+GRANT SELECT, INSERT(venue_id,name,capacity), UPDATE(name,capacity,active) ON public.halls TO aavsar_runtime;
 GRANT SELECT ON public.tenants, public.app_users, public.tenant_memberships,
     public.roles, public.permissions, public.role_permissions TO aavsar_runtime;
 GRANT EXECUTE ON FUNCTION public.aavsar_user_id(), public.aavsar_tenant_id() TO aavsar_runtime;

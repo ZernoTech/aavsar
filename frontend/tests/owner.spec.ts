@@ -7,6 +7,41 @@ for (const width of [1366, 390]) {
   test("owner journey at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     let logged = false;
+    let venues: { id: string; name: string; address: string }[] = [];
+    let halls: {
+      id: string;
+      venue_id: string;
+      name: string;
+      capacity: number;
+      active: boolean;
+    }[] = [];
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "aavsar.venue.v1.test",
+        JSON.stringify({
+          address: "Park Road",
+          hall: "Rose Room",
+          capacity: "300",
+        }),
+      ),
+    );
+    await page.route("**/api/venues**", (route) => {
+      const req = route.request();
+      if (req.method() === "GET")
+        return route.fulfill({ json: { venues, halls } });
+      const input = req.postDataJSON();
+      if (req.method() === "POST") {
+        if (req.url().endsWith("/halls"))
+          halls.push({ ...input, venue_id: "1", id: "2", active: true });
+        else venues.push({ ...input, id: "1" });
+        return route.fulfill({
+          status: 201,
+          json: { id: halls.length ? "2" : "1" },
+        });
+      }
+      Object.assign(halls[0], input);
+      return route.fulfill({ status: 204 });
+    });
     await page.route("**/api/auth/*", (route) => {
       const action = route.request().url().split("/").pop();
       if (action === "csrf") return route.fulfill({ json: { token: "test" } });
@@ -43,10 +78,23 @@ for (const width of [1366, 390]) {
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
     await page.getByText("Set up venue").click();
-    await page.getByLabel("Guest capacity").fill("300");
-    await page.getByText("Save draft").click();
+    await expect(page.getByLabel("Venue address")).toHaveValue("Park Road");
+    await page.getByText("Save venue").click();
+    await expect(page.getByLabel("Hall name")).toHaveValue("Rose Room");
+    await page.getByText("Save hall").click();
+    await expect(page.getByText("300 guests", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByLabel("Guest capacity").fill("400");
+    await page.getByText("Save hall").click();
+    await page.getByRole("button", { name: "Archive" }).click();
+    await expect(page.getByText("Archived")).toBeVisible();
+    await page.getByRole("button", { name: "Restore" }).click();
+    await expect(page.getByText("1 active · 400 guests")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
     await page.reload();
-    await expect(page.getByText("1 of 3")).toBeVisible();
+    await expect(page.getByText("400", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Account", exact: true }).click();
     await expect(page.getByText("owner@example.test")).toBeVisible();
     await page.getByText("Sign out").last().click();

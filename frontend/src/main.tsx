@@ -1,18 +1,14 @@
+import { Venues, VenueSummary, useInventory } from "./venues";
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
   CalendarDays,
-  Check,
-  ChevronRight,
   CircleUserRound,
   LayoutDashboard,
   LogOut,
-  MapPin,
   Building2,
-  Users,
   Sparkles,
-  Store,
 } from "lucide-react";
 import "@fontsource-variable/dm-sans";
 import "@fontsource/fraunces/400.css";
@@ -195,60 +191,16 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
   );
 }
 
-const pages = ["Overview", "Venue setup", "Account"];
+const pages = ["Overview", "Venues & halls", "Account"];
 const icons = [LayoutDashboard, Building2, CircleUserRound];
-const fields = [
-  {
-    key: "address",
-    label: "Venue address",
-    placeholder: "Street, city and postcode",
-    icon: MapPin,
-  },
-  {
-    key: "hall",
-    label: "First hall name",
-    placeholder: "e.g. Grand Ballroom",
-    icon: Store,
-  },
-  {
-    key: "capacity",
-    label: "Guest capacity",
-    placeholder: "Maximum guests",
-    icon: Users,
-  },
-];
-type Draft = Record<string, string>;
 function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
-  const storage = "aavsar.venue.v1." + owner.id;
+  const { data, error, reload } = useInventory();
   const [page, go] = useState(0);
   const [msg, say] = useState("");
-  const [draft, setDraft] = useState<Draft>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(storage) || "{}") || {};
-    } catch {
-      return {};
-    }
-  });
   function nav(i: number) {
     go(i);
     say("");
     window.scrollTo(0, 0);
-  }
-  function save(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const values = Object.fromEntries(
-      Array.from(new FormData(e.currentTarget), ([k, v]) => [
-        k,
-        String(v).trim(),
-      ]),
-    );
-    try {
-      localStorage.setItem(storage, JSON.stringify(values));
-      setDraft(values);
-      say("Draft saved in this browser.");
-    } catch {
-      say("Could not save. Check your browser storage settings.");
-    }
   }
   async function logout() {
     try {
@@ -259,7 +211,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
     } catch {}
     say("Sign out failed. Please retry.");
   }
-  const count = fields.filter((f) => draft[f.key]).length;
+  const hasVenues = !!data?.venues.length;
   const days = Math.max(
     0,
     Math.ceil((Date.parse(owner.trial_ends_at) - Date.now()) / 86400000),
@@ -303,6 +255,12 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
           </button>
         </header>
         <div className="body">
+          {error && (
+            <div role="status">
+              {error}
+              <button onClick={reload}>Retry</button>
+            </div>
+          )}
           {msg && <p role="status">{msg}</p>}
           {page === 0 && (
             <>
@@ -313,37 +271,24 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                   </small>
                   <h1>{owner.name}</h1>
                   <p>
-                    {count === 3
-                      ? "Your venue draft is ready for review."
+                    {hasVenues
+                      ? "Manage your locations, halls and guest capacity."
                       : "Let’s get your venue ready for bookings."}
                   </p>
                   <button className="gold" onClick={() => nav(1)}>
-                    {count ? "Review venue draft" : "Set up venue"}
+                    {hasVenues ? "Manage venues" : "Set up venue"}
                     <ArrowRight />
                   </button>
                 </div>
               </section>
               <div className="grid">
-                <section className="card">
-                  <div className="row">
-                    <h2>Venue setup</h2>
-                    <strong>{count} of 3</strong>
-                  </div>
-                  <p>Draft saved on this browser only</p>
-                  <progress value={count} max="3" aria-label="Setup progress" />
-                  {fields.map(({ key, label, icon: Icon }) => (
-                    <button className="item" key={key} onClick={() => nav(1)}>
-                      <span>
-                        <Icon />
-                      </span>
-                      <div>
-                        {label}
-                        <p>{draft[key] || "Add details"}</p>
-                      </div>
-                      {draft[key] ? <Check /> : <ChevronRight />}
-                    </button>
-                  ))}
-                </section>
+                {data ? (
+                  <VenueSummary data={data} open={() => nav(1)} />
+                ) : (
+                  <section className="card">
+                    {error || "Loading venues…"}
+                  </section>
+                )}
                 <section className="card trial">
                   <div className="row">
                     <h2>Free trial</h2>
@@ -376,35 +321,12 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
               </div>
             </>
           )}
-          {page === 1 && (
-            <section className="card single">
-              <small>LOCAL DRAFT</small>
-              <h2>{owner.name}</h2>
-              <p>
-                Saved only in this browser. These details are not shared with
-                the business or synced to other devices.
-              </p>
-              <form onSubmit={save}>
-                {fields.map((f) => (
-                  <label key={f.key}>
-                    {f.label}
-                    <input
-                      name={f.key}
-                      defaultValue={draft[f.key]}
-                      placeholder={f.placeholder}
-                      maxLength={200}
-                      type={f.key === "capacity" ? "number" : "text"}
-                      min="1"
-                      max="1000000"
-                    />
-                  </label>
-                ))}
-                <button className="primary">
-                  Save draft <Check />
-                </button>
-              </form>
-            </section>
-          )}
+          {page === 1 &&
+            (data ? (
+              <Venues data={data} owner={owner} refresh={reload} />
+            ) : (
+              !error && <p>Loading venues…</p>
+            ))}
           {page === 2 && (
             <section className="card single">
               <small>BUSINESS ACCOUNT</small>

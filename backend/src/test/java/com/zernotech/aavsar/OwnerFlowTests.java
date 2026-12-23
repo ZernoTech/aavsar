@@ -32,11 +32,26 @@ class OwnerFlowTests {
         return response;
     }
 
+    String venues(String method, String suffix, String body, int status) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/venues" + suffix));
+        if (body != null) {
+            var token = json.readTree(call("csrf", null, 200).body()).get("token").asString();
+            request.header("X-CSRF-TOKEN", token).header("Content-Type", "application/json")
+                    .method(method, HttpRequest.BodyPublishers.ofString(body));
+        }
+        var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(status, response.statusCode(), method + suffix);
+        return response.body();
+    }
+
     @Test
     void onboarding() throws Exception {
         var admin = new JdbcTemplate(new DriverManagerDataSource(System.getenv("DB_URL"),
                 System.getenv("PGUSER"), System.getenv("PGPASSWORD")));
         call("me", null, 401);
+        venues("GET", "", null, 401);
+        String previousVenue = null;
+        String previousHall = null;
         for (String source : new String[]{"SELF", "ADMIN"}) {
             String email = UUID.randomUUID() + "@example.test";
             String password = UUID.randomUUID().toString();
@@ -67,6 +82,29 @@ class OwnerFlowTests {
             assertTrue(me.get("trial_active").asBoolean());
             assertTrue(admin.queryForObject("select trial_ends_at-trial_started_at=interval '720 hours' from tenants where id=?",
                     Boolean.class, UUID.fromString(me.get("id").asString())));
+            String location = "{\"name\":\"Rose\",\"address\":\"Lake Road\"}";
+            String room = "{\"name\":\"Blue\",\"capacity\":250}";
+            assertTrue(json.readTree(venues("GET", "", null, 200)).get("venues").isEmpty());
+            if (previousVenue != null) {
+                venues("PUT", previousVenue, location, 404);
+                venues("POST", previousVenue + "/halls", room, 404);
+                venues("PATCH", previousHall, "{\"active\":false}", 404);
+            }
+            String venue = "/" + json.readTree(venues("POST", "", location, 201)).get("id").asString();
+            venues("POST", "", location, 409);
+            venues("PUT", venue, location.replace("Lake","Park"), 204);
+            venues("POST", venue + "/halls", room.replace("250","0"), 400);
+            String hall = venue + "/halls/" + json.readTree(venues("POST", venue + "/halls", room, 201)).get("id").asString();
+            venues("POST", venue + "/halls", room, 409);
+            venues("PUT", hall, room.replace("250","400"), 204);
+            venues("PATCH", hall, "{\"active\":false}", 204);
+            var saved = json.readTree(venues("GET", "", null, 200));
+            assertEquals(1, saved.get("halls").size());
+            assertFalse(saved.get("halls").get(0).get("active").asBoolean());
+            assertEquals(400, saved.get("halls").get(0).get("capacity").asInt());
+            venues("PATCH", hall, "{\"active\":true}", 204);
+            previousVenue = venue;
+            previousHall = hall;
             call("logout", "", 204);
             call("me", null, 401);
         }
