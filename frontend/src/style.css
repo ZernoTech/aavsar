@@ -583,3 +583,93 @@ dd {
 .pricing h2 {
   overflow-wrap: anywhere;
 }
+.venues select {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  border: 1px solid #ced8d0;
+  border-radius: 9px;
+  background: white;
+  padding: 13px;
+  color: inherit;
+  font: 400 16px "DM Sans Variable";
+}
+.spaceFilters {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto;
+  align-items: end;
+  gap: 14px;
+  margin: 22px 0 8px;
+}
+.spaceFilters label {
+  margin: 0;
+  min-width: 0;
+}
+.spaceFilters button {
+  padding: 14px 0;
+}
+.facilities {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 0 0 24px;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  min-width: 0;
+}
+.facilities legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.facilities label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+  margin: 0;
+  cursor: pointer;
+}
+.facilities input {
+  height: 18px;
+  width: 18px;
+  flex: none;
+  accent-color: var(--forest);
+  margin: 0;
+}
+.amenityTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 510px;
+}
+.amenityTags span {
+  background: #f5f1e8;
+  color: #63512e;
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 6px;
+}
+.location .hall small {
+  margin-bottom: 5px;
+  color: #367665;
+}
+@media (max-width: 900px) {
+  .spaceFilters {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 510px) {
+  .facilities {
+    grid-template-columns: 1fr;
+  }
+  .spaceFilters {
+    grid-template-columns: 1fr;
+  }
+  .spaceFilters button {
+    padding: 4px;
+  }
+  .location .hall .row {
+    gap: 12px;
+  }
+}

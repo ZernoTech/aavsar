@@ -42,6 +42,7 @@ for (const width of [1366, 390]) {
       if (req.method() === "GET")
         return route.fulfill({ json: { venues, halls } });
       const input = req.postDataJSON();
+      if (input.spaceType) input.space_type = input.spaceType;
       if (req.method() === "POST") {
         if (req.url().endsWith("/halls"))
           halls.push({ ...input, venue_id: "1", id: "2", active: true });
@@ -92,12 +93,29 @@ for (const width of [1366, 390]) {
     await page.getByText("Set up venue").click();
     await expect(page.getByLabel("Venue address")).toHaveValue("Park Road");
     await page.getByText("Save venue").click();
-    await expect(page.getByLabel("Hall name")).toHaveValue("Rose Room");
-    await page.getByText("Save hall").click();
+    await expect(page.getByLabel("Space name")).toHaveValue("Rose Room");
+    await page.getByLabel("Space type").selectOption("LAWN");
+    await page.getByLabel("Parking").check();
+    await page.getByLabel("Stage", { exact: true }).check();
+    await page.getByText("Save space").click();
     await expect(page.getByText("300 guests", { exact: true })).toBeVisible();
+    await expect(page.locator(".hall small")).toHaveText("Lawn");
+    await page.getByLabel("Minimum guests").fill("301");
+    await expect(page.locator(".hall")).toHaveCount(0);
+    await page.getByLabel("Minimum guests").fill("250");
+    await page.getByRole("combobox", { name: "Facility" }).selectOption("PARKING");
+    await expect(page.locator(".hall")).toHaveCount(1);
+    await page.getByLabel("Space type").selectOption("TERRACE");
+    await expect(page.locator(".hall")).toHaveCount(0);
+    await page.getByText("Clear filters").click();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
     await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(page.getByLabel("Parking")).toBeChecked();
+    await expect(page.getByLabel("Space type")).toHaveValue("LAWN");
     await page.getByLabel("Guest capacity").fill("400");
-    await page.getByText("Save hall").click();
+    await page.getByText("Save space").click();
     await page.getByRole("button", { name: "Archive" }).click();
     await expect(page.getByText("Archived")).toBeVisible();
     await page.getByRole("button", { name: "Restore" }).click();

@@ -137,7 +137,7 @@ export function Pricing({
     <div className="venues pricing">
       <button onClick={back} disabled={busy}>
         <ArrowLeft />
-        Venues & halls
+        Venues & spaces
       </button>
       <div className="row stats">
         <div>
@@ -173,7 +173,7 @@ export function Pricing({
         <form className="card single" onSubmit={submit}>
           <small>
             {editor.kind === "slot"
-              ? "HALL RENTAL"
+              ? "SPACE RENTAL"
               : editor.slot.name + " · " + time(editor.slot)}
           </small>
           <h2>
@@ -267,7 +267,7 @@ export function Pricing({
               </label>
               <p>
                 Base rent is {money(editor.slot.rate, editor.slot.currency)}.
-                Enter the full package price including hall rent.
+                Enter the full package price including space rent.
               </p>
             </>
           )}

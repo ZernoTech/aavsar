@@ -103,6 +103,7 @@ class OwnerFlowTests {
             assertEquals(1, saved.get("halls").size());
             assertFalse(saved.get("halls").get(0).get("active").asBoolean());
             assertEquals(400, saved.get("halls").get(0).get("capacity").asInt());
+            assertEquals("BANQUET_HALL", saved.get("halls").get(0).get("space_type").asString());
             venues("PATCH", hall, "{\"active\":true}", 204);
             String base = hall.substring(hall.indexOf("/halls/"));
             String slot = """
@@ -130,6 +131,19 @@ class OwnerFlowTests {
             venues("PUT", slotPath, slot.replace("true","false"), 204);
             venues("POST", packages, rental, 404);
             venues("PUT", slotPath, slot, 204);
+            String lawn = """
+                {"name":"Garden","capacity":600,"spaceType":"LAWN","facilities":["PARKING","STAGE"]}
+                """;
+            venues("PUT", hall, lawn.replace("LAWN","UNKNOWN"), 400);
+            venues("PUT", hall, lawn.replace("STAGE","UNKNOWN"), 400);
+            venues("PUT", hall, lawn, 204);
+            var space = json.readTree(venues("GET", "", null, 200)).get("halls").get(0);
+            assertEquals("LAWN", space.get("space_type").asString());
+            assertEquals(2, space.get("facilities").size());
+            assertEquals(1, json.readTree(venues("GET", base + "/pricing", null, 200)).get("packages").size());
+            venues("PUT", hall, lawn.replace("[\"PARKING\",\"STAGE\"]","[]"), 204);
+            assertTrue(json.readTree(venues("GET", "", null, 200)).get("halls").get(0).get("facilities").isEmpty());
+            venues("POST", venue + "/halls", lawn.replace("Garden","Second"), 201);
             previousVenue = venue;
             previousHall = hall;
             call("logout", "", 204);

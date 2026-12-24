@@ -12,7 +12,30 @@ import {
 } from "lucide-react";
 
 type Venue = { id: string; name: string; address: string };
+const spaceTypes = {
+  BANQUET_HALL: "Banquet hall",
+  LAWN: "Lawn",
+  CONFERENCE_ROOM: "Conference room",
+  FUNCTION_ROOM: "Function room",
+  ROOM: "Room",
+  TERRACE: "Terrace",
+  OTHER: "Other event space",
+};
+const amenities = {
+  AC: "Air conditioning",
+  PARKING: "Parking",
+  STAGE: "Stage",
+  KITCHEN: "Kitchen",
+  POWER_BACKUP: "Power backup",
+  ACCESSIBLE: "Wheelchair access",
+  SOUND: "Sound system",
+  WIFI: "Wi-Fi",
+  CHANGING_ROOM: "Changing room",
+  WASHROOMS: "Washrooms",
+};
 type Hall = {
+  space_type: keyof typeof spaceTypes;
+  facilities: (keyof typeof amenities)[];
   id: string;
   venue_id: string;
   name: string;
@@ -62,7 +85,7 @@ export function VenueSummary({
   return (
     <section className="card">
       <div className="row">
-        <h2>Venues & halls</h2>
+        <h2>Venues & spaces</h2>
         <strong>
           {data.venues.length === 1
             ? "1 venue"
@@ -73,7 +96,7 @@ export function VenueSummary({
       {(
         [
           [Building2, "Venues", data.venues.length],
-          [Users, "Active halls", active.length],
+          [Users, "Active spaces", active.length],
           [
             MapPin,
             "Total guest capacity",
@@ -109,6 +132,23 @@ export function Venues({
     data.venues.length ? undefined : { type: "venue" },
   );
   const [busy, setBusy] = useState(false);
+  const [kind, filterType] = useState("");
+  const [minimum, filterMinimum] = useState("");
+  const [facility, filterFacility] = useState("");
+  function resetFilters() {
+    filterType("");
+    filterMinimum("");
+    filterFacility("");
+  }
+  const filtering = !!(kind || minimum || facility);
+  const matches = data.halls.filter(
+    (h) =>
+      !filtering ||
+      (h.active &&
+        (!kind || h.space_type === kind) &&
+        h.capacity >= Number(minimum) &&
+        (!facility || h.facilities?.some((code) => code === facility))),
+  );
   const [pricing, selectPricing] = useState<Hall>();
   const [message, say] = useState("");
   const [draft] = useState(() => {
@@ -148,7 +188,7 @@ export function Venues({
       if (!res.ok) {
         say(
           res.status === 409
-            ? "That name is already used. Check archived halls too."
+            ? "That name is already used. Check archived spaces too."
             : res.status === 400
               ? "Check the required details and capacity."
               : res.status === 401 || res.status === 403
@@ -159,9 +199,10 @@ export function Venues({
       }
       const created = method === "POST" ? await res.json() : null;
       await refresh();
+      resetFilters();
       if (path === "" && created) {
         edit({ type: "hall", venue: { ...body, id: created.id } as Venue });
-        say("Venue saved. Add a hall now or return to the list.");
+        say("Venue saved. Add a space now or return to the list.");
       } else {
         edit(undefined);
         say("Changes saved.");
@@ -192,7 +233,12 @@ export function Venues({
           "/halls" +
           (editor.hall ? "/" + editor.hall.id : ""),
         editor.hall ? "PUT" : "POST",
-        { name, capacity: Number(form.get("capacity")) },
+        {
+          name,
+          capacity: Number(form.get("capacity")),
+          spaceType: form.get("spaceType"),
+          facilities: form.getAll("facilities"),
+        },
       );
     }
   }
@@ -215,8 +261,8 @@ export function Venues({
                 ? "Edit venue"
                 : "Add venue"
               : editor.hall
-                ? "Edit hall"
-                : "Add hall"}
+                ? "Edit space"
+                : "Add space"}
           </h2>
           {((first && draft.address) ||
             (importHall && (draft.hall || draft.capacity))) && (
@@ -252,12 +298,25 @@ export function Venues({
             ) : (
               <>
                 <label>
-                  Hall name
+                  Space type
+                  <select
+                    name="spaceType"
+                    defaultValue={editor.hall?.space_type ?? "BANQUET_HALL"}
+                  >
+                    {Object.entries(spaceTypes).map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Space name
                   <input
                     name="name"
                     required
                     maxLength={200}
-                    placeholder="Grand Ballroom"
+                    placeholder="e.g. Grand Ballroom or Garden Lawn"
                     defaultValue={
                       editor.hall?.name ?? (importHall ? draft.hall : "")
                     }
@@ -278,6 +337,22 @@ export function Venues({
                     }
                   />
                 </label>
+                <fieldset className="facilities">
+                  <legend>Facilities</legend>
+                  {Object.entries(amenities).map(([code, label]) => (
+                    <label key={code}>
+                      <input
+                        type="checkbox"
+                        name="facilities"
+                        value={code}
+                        defaultChecked={editor.hall?.facilities?.some(
+                          (f) => f === code,
+                        )}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </fieldset>
               </>
             )}
             <div className="row">
@@ -286,7 +361,7 @@ export function Venues({
                   ? "Saving…"
                   : editor.type === "venue"
                     ? "Save venue"
-                    : "Save hall"}
+                    : "Save space"}
               </button>
               <button type="button" disabled={busy} onClick={() => start()}>
                 Back to list
@@ -297,7 +372,7 @@ export function Venues({
       ) : (
         <>
           <div className="row">
-            <h2>Venues & halls</h2>
+            <h2>Venues & spaces</h2>
             <button
               disabled={busy}
               className="primary"
@@ -307,9 +382,62 @@ export function Venues({
               Add venue
             </button>
           </div>
-          {first && <p>Add your first venue to start managing halls.</p>}
+          {first && <p>Add your first venue to start managing spaces.</p>}
+          {data.halls.length > 0 && (
+            <div className="spaceFilters">
+              <label>
+                Space type
+                <select
+                  value={kind}
+                  onChange={(e) => filterType(e.target.value)}
+                >
+                  <option value="">All types</option>
+                  {Object.entries(spaceTypes).map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Minimum guests
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="Any capacity"
+                  value={minimum}
+                  onChange={(e) => filterMinimum(e.target.value)}
+                />
+              </label>
+              <label>
+                Facility
+                <select
+                  value={facility}
+                  onChange={(e) => filterFacility(e.target.value)}
+                >
+                  <option value="">All facilities</option>
+                  {Object.entries(amenities).map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button onClick={resetFilters} disabled={!filtering}>
+                Clear filters
+              </button>
+            </div>
+          )}
+          {filtering && (
+            <p>
+              {matches.length} active{" "}
+              {matches.length === 1 ? "space" : "spaces"} match your filters.
+              Dates have not been checked.
+            </p>
+          )}
           {data.venues.map((venue) => {
-            const halls = data.halls.filter((h) => h.venue_id === venue.id);
+            const halls = matches.filter((h) => h.venue_id === venue.id);
+            if (filtering && !halls.length) return null;
             const active = halls.filter((h) => h.active);
             return (
               <section className="card location" key={venue.id}>
@@ -337,18 +465,26 @@ export function Venues({
                     onClick={() => start({ type: "hall", venue })}
                   >
                     <Plus />
-                    Add hall
+                    Add space
                   </button>
                 </div>
                 {!halls.length && (
-                  <p>No halls yet. Add a hall and its guest capacity.</p>
+                  <p>No spaces yet. Add a space and its guest capacity.</p>
                 )}
                 {halls.map((h) => (
                   <div className="row hall" key={h.id}>
                     <div>
+                      <small>
+                        {spaceTypes[h.space_type] ?? "Banquet hall"}
+                      </small>
                       <b>{h.name}</b>
                       {!h.active && <strong>Archived</strong>}
                       <p>{h.capacity.toLocaleString()} guests</p>
+                      <div className="amenityTags">
+                        {h.facilities?.map((code) => (
+                          <span key={code}>{amenities[code]}</span>
+                        ))}
+                      </div>
                     </div>
                     <div className="row">
                       {h.active && (

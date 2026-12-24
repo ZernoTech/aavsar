@@ -10,6 +10,17 @@ $env:SPRING_DEVTOOLS_RESTART_ENABLED = 'false'
 $secret = Read-Host 'Enter your existing aavsar_runtime database password' -AsSecureString
 try {
     $env:DB_PASSWORD = [Net.NetworkCredential]::new('aavsar_runtime', $secret).Password
+    $psql = Join-Path $env:ProgramFiles 'PostgreSQL\16\bin\psql.exe'
+    if (Test-Path $psql) {
+        $previous = $env:PGPASSWORD
+        try {
+            $env:PGPASSWORD = $env:DB_PASSWORD
+            & $psql -X -w -h 127.0.0.1 -p 5432 -U aavsar_runtime -d aavsar_db -c 'SELECT current_user'
+            if ($LASTEXITCODE) { throw 'Runtime connection failed. Check the PostgreSQL message above.' }
+        } finally {
+            $env:PGPASSWORD = $previous
+        }
+    }
     .\mvnw.cmd -o spring-boot:run 2>&1 | Tee-Object -FilePath target/owner-runtime.log
 } finally {
     Remove-Item Env:DB_PASSWORD -ErrorAction SilentlyContinue

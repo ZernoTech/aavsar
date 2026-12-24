@@ -24,8 +24,16 @@ public class VenueController {
 
     record VenueInput(@NotBlank @Size(max=150) String name,
                       @NotBlank @Size(max=500) String address) {}
+    enum SpaceType { BANQUET_HALL, LAWN, CONFERENCE_ROOM, FUNCTION_ROOM, ROOM, TERRACE, OTHER }
+    enum Facility { AC, PARKING, STAGE, KITCHEN, POWER_BACKUP, ACCESSIBLE, SOUND, WIFI, CHANGING_ROOM, WASHROOMS }
     record HallInput(@NotBlank @Size(max=200) String name,
-                     @NotNull @Min(1) @Max(1000000) Integer capacity) {}
+                     @NotNull @Min(1) @Max(1000000) Integer capacity,
+                     SpaceType spaceType, Set<@NotNull Facility> facilities) {
+        String typeCode() { return spaceType == null ? null : spaceType.name(); }
+        String facilityCodes() {
+            return facilities == null ? null : String.join(",", facilities.stream().map(Enum::name).sorted().toList());
+        }
+    }
     record Status(@NotNull Boolean active) {}
     record Slot(@NotBlank @Size(max=80) String name,
                 @NotNull @Pattern(regexp="([01][0-9]|2[0-3]):[0-5][0-9]") String starts,
@@ -126,10 +134,14 @@ public class VenueController {
     public Map<String, Object> list(Principal principal) {
         authorize(principal);
         return Map.of("venues", db.queryForList("select id, name, address from venues order by created_at, id"),
-                "halls", db.queryForList("""
-                    select id, venue_id, name, capacity, active from halls
+                "halls", db.query("""
+                    select id, venue_id, name, capacity, active, space_type, facilities from halls
                     order by active desc, created_at, id
-                    """));
+                    """, (row, index) -> Map.of(
+                        "id", row.getObject("id"), "venue_id", row.getObject("venue_id"),
+                        "name", row.getString("name"), "capacity", row.getInt("capacity"),
+                        "active", row.getBoolean("active"), "space_type", row.getString("space_type"),
+                        "facilities", row.getArray("facilities").getArray())));
     }
 
     @PostMapping
@@ -154,9 +166,10 @@ public class VenueController {
                                      @Valid @RequestBody HallInput input) {
         authorize(principal);
         var ids = db.queryForList("""
-                insert into halls(venue_id,name,capacity)
-                select id, ?, ? from venues where id=? returning id
-                """, UUID.class, input.name().strip(), input.capacity(), venue);
+                insert into halls(venue_id,name,capacity,space_type,facilities)
+                select id, ?, ?, coalesce(?, 'BANQUET_HALL'), string_to_array(coalesce(?, ''), ',')
+                from venues where id=? returning id
+                """, UUID.class, input.name().strip(), input.capacity(), input.typeCode(), input.facilityCodes(), venue);
         requireOne(ids.size());
         return Map.of("id", ids.getFirst());
     }
@@ -166,8 +179,11 @@ public class VenueController {
     public void editHall(Principal principal, @PathVariable UUID venue, @PathVariable UUID hall,
                          @Valid @RequestBody HallInput input) {
         authorize(principal);
-        requireOne(db.update("update halls set name=?, capacity=? where venue_id=? and id=?",
-                input.name().strip(), input.capacity(), venue, hall));
+        requireOne(db.update("""
+                update halls set name=?, capacity=?, space_type=coalesce(?,space_type),
+                    facilities=coalesce(string_to_array(?, ','), facilities)
+                where venue_id=? and id=?
+                """, input.name().strip(), input.capacity(), input.typeCode(), input.facilityCodes(), venue, hall));
     }
 
     @PatchMapping("/{venue}/halls/{hall}")

@@ -191,7 +191,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
   );
 }
 
-const pages = ["Overview", "Venues & halls", "Account"];
+const pages = ["Overview", "Venues & spaces", "Account"];
 const icons = [LayoutDashboard, Building2, CircleUserRound];
 function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
   const { data, error, reload } = useInventory();
@@ -272,7 +272,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                   <h1>{owner.name}</h1>
                   <p>
                     {hasVenues
-                      ? "Manage your locations, halls and guest capacity."
+                      ? "Manage your locations, spaces and guest capacity."
                       : "Let’s get your venue ready for bookings."}
                   </p>
                   <button className="gold" onClick={() => nav(1)}>
