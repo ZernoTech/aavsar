@@ -673,3 +673,114 @@ dd {
     gap: 12px;
   }
 }
+
+.contacts .row {
+  flex-wrap: wrap;
+}
+.contacts button {
+  min-height: 36px;
+}
+.contacts .tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0;
+}
+.contacts .tools input,
+.contacts .tools select {
+  flex: 1 1 160px;
+  margin: 0;
+  min-width: 0;
+}
+.contacts .tabs {
+  display: flex;
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.contacts .tabs button {
+  padding: 10px 0;
+  border-bottom: 3px solid transparent;
+  color: #63786d;
+}
+.contacts .tabs button[aria-pressed="true"] {
+  border-color: var(--forest);
+  color: var(--forest);
+}
+.contacts .record {
+  padding: 20px 24px;
+  margin: 12px 0;
+}
+.contacts .record h2 {
+  font-size: 22px;
+}
+.contacts .record .row {
+  gap: 8px;
+}
+.contacts .record p {
+  white-space: pre-line;
+}
+.contacts .record strong.due {
+  color: #984411;
+  background: #ffeed9;
+}
+.contacts .single {
+  margin: 0 auto;
+}
+.contacts select,
+.contacts textarea {
+  font: inherit;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid #ced8d0;
+  padding: 13px;
+  background: white;
+  border-radius: 9px;
+  color: inherit;
+  margin-top: 7px;
+}
+.contacts .pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.contacts .pair label {
+  margin: 0;
+  min-width: 0;
+}
+.contacts .pair input {
+  min-width: 0;
+}
+.contacts .facilities {
+  display: flex;
+  flex-direction: column;
+  margin: 15px 0;
+}
+.contacts .record a {
+  color: #24674f;
+}
+@media (max-width: 880px) {
+  aside nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+  }
+  aside nav button {
+    margin: 0;
+  }
+}
+@media (max-width: 540px) {
+  .contacts .pair {
+    grid-template-columns: 1fr;
+  }
+  .contacts .record {
+    padding: 16px;
+  }
+  .contacts .tabs {
+    gap: 12px;
+  }
+  .contacts .tabs button {
+    font-size: 14px;
+  }
+}

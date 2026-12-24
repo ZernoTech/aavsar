@@ -33,7 +33,11 @@ class OwnerFlowTests {
     }
 
     String venues(String method, String suffix, String body, int status) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/venues" + suffix));
+        return api(method, "/venues" + suffix, body, status);
+    }
+
+    String api(String method, String suffix, String body, int status) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api" + suffix));
         if (body != null) {
             var token = json.readTree(call("csrf", null, 200).body()).get("token").asString();
             request.header("X-CSRF-TOKEN", token).header("Content-Type", "application/json")
@@ -52,6 +56,8 @@ class OwnerFlowTests {
         venues("GET", "", null, 401);
         String previousVenue = null;
         String previousHall = null;
+        api("GET","/contacts",null,401);
+        String otherCustomer = null;
         String previousSlot = null;
         for (String source : new String[]{"SELF", "ADMIN"}) {
             String email = UUID.randomUUID() + "@example.test";
@@ -144,6 +150,31 @@ class OwnerFlowTests {
             venues("PUT", hall, lawn.replace("[\"PARKING\",\"STAGE\"]","[]"), 204);
             assertTrue(json.readTree(venues("GET", "", null, 200)).get("halls").get(0).get("facilities").isEmpty());
             venues("POST", venue + "/halls", lawn.replace("Garden","Second"), 201);
+            String contact = """
+                    {"name":"Sample Owner","phone":"12345 67890","email":""}
+                    """;
+            assertTrue(json.readTree(api("GET","/contacts",null,200)).get("customers").isEmpty());
+            String customer = json.readTree(api("POST","/contacts/customers",contact,201)).get("id").asString();
+            api("POST","/contacts/customers",contact.replace("12345 67890","1234567890"),409);
+            String spaceId = hall.substring(hall.lastIndexOf('/')+1);
+            String enquiry = """
+                    {"customerId":"%s","event":"Wedding","guests":300,"start":"2027-04-12","end":"2027-04-13",
+                    "status":"New","followUp":"2027-04-01","source":"Walk-in","notes":"Stage","spaces":["%s"]}
+                    """.formatted(customer,spaceId);
+            api("POST","/contacts/enquiries",enquiry.replace("04-13","04-11"),400);
+            if (otherCustomer != null) {
+                api("PUT","/contacts/customers/"+otherCustomer,contact,404);
+                api("POST","/contacts/enquiries",enquiry.replace(customer,otherCustomer),404);
+                api("POST","/contacts/enquiries",enquiry.replace(spaceId,previousHall.substring(previousHall.lastIndexOf('/')+1)),404);
+            }
+            String lead = json.readTree(api("POST","/contacts/enquiries",enquiry,201)).get("id").asString();
+            api("PUT","/contacts/enquiries/"+lead,enquiry.replace("New","Closed"),204);
+            var savedContacts = json.readTree(api("GET","/contacts",null,200));
+            assertEquals(1,savedContacts.get("enquiries").size());
+            assertEquals(1,savedContacts.get("spaces").size());
+            assertTrue(savedContacts.get("enquiries").get(0).get("follow_up").isNull());
+            assertEquals("2027-04-13",savedContacts.get("enquiries").get(0).get("end_date").asString());
+            otherCustomer = customer;
             previousVenue = venue;
             previousHall = hall;
             call("logout", "", 204);

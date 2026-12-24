@@ -1,4 +1,6 @@
 import { Venues, VenueSummary, useInventory } from "./venues";
+import { Contacts } from "./contacts";
+import { UsersRound } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -191,8 +193,8 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
   );
 }
 
-const pages = ["Overview", "Venues & spaces", "Account"];
-const icons = [LayoutDashboard, Building2, CircleUserRound];
+const pages = ["Overview", "Venues & spaces", "Customers", "Account"];
+const icons = [LayoutDashboard, Building2, UsersRound, CircleUserRound];
 function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
   const { data, error, reload } = useInventory();
   const [page, go] = useState(0);
@@ -250,7 +252,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
       <main className="content">
         <header>
           <h2>{pages[page]}</h2>
-          <button onClick={() => nav(2)} className="profile">
+          <button onClick={() => nav(3)} className="profile">
             <span>{initials}</span>Owner
           </button>
         </header>
@@ -314,7 +316,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                     <CalendarDays /> {days ? "Ends" : "Ended"}{" "}
                     {date(owner.trial_ends_at)}
                   </p>
-                  <button onClick={() => nav(2)}>
+                  <button onClick={() => nav(3)}>
                     View account <ArrowRight />
                   </button>
                 </section>
@@ -327,7 +329,8 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
             ) : (
               !error && <p>Loading venues…</p>
             ))}
-          {page === 2 && (
+          {page === 2 && <Contacts inventory={data} />}
+          {page === 3 && (
             <section className="card single">
               <small>BUSINESS ACCOUNT</small>
               <h2>{owner.name}</h2>

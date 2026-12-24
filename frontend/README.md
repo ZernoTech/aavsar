@@ -25,3 +25,13 @@ Slots are reusable rental options. Full-day options may overlap shorter options.
 Use **Space type**, **Minimum guests** and **Facility** together to narrow the list of active spaces. For example, choose Lawn, 300 guests and Parking. Clear the filters to restore all spaces, including archived records. These filters describe space suitability only. They do not check calendar availability.
 
 Existing halls start as Banquet hall. Use **Edit** to change the type, capacity and facilities. The record keeps its ID, rental rates, packages, time slots and archive state. The supported types are banquet hall, lawn, conference room, function room, room, terrace and other event space. Facilities describe the space and do not reserve inventory.
+
+## Customers and enquiries
+
+1. Sign in as an owner and open **Customers**. Search by name, phone digits or email before adding a contact.
+2. Select **Add customer**, enter a name and phone number, optionally add email, then **Save customer**. The enquiry form opens automatically. Use **Back to list** to keep only the contact. For returning customers choose **New enquiry** from their existing record.
+3. Enter the event name, inclusive start and end dates, expected guest count, preferred spaces and source. Select both dates even for a single day. Multiple spaces are preferences for the event. No availability check, reservation or inventory allocation occurs here.
+4. Add notes and a next follow-up date, then select **Save enquiry**. The **Enquiries** tab supports search and filtering by status. **View enquiries** on a contact shows only that person's records.
+5. Open **Follow-ups** for outstanding calls ordered by date. The count includes overdue and due-today items using India time. Edit the enquiry to change the date, notes or status. Closing clears the follow-up and retains the enquiry. Follow-ups are a work list without automatic notifications.
+
+A matching phone number and case-insensitive name are treated as a duplicate within a business. Phone formatting characters are stripped. Use consistent country codes. Different people can share the same phone number. Current access is owner-only.

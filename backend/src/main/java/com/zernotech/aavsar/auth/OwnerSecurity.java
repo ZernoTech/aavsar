@@ -39,7 +39,7 @@ class OwnerSecurity {
         return http.authorizeHttpRequests(a -> a
                 .requestMatchers("/api/health", "/owner.html", "/api/auth/csrf",
                         "/api/auth/register", "/api/auth/activate", "/error").permitAll()
-                .requestMatchers("/api/auth/me", "/api/venues", "/api/venues/**").hasRole("OWNER")
+                .requestMatchers("/api/auth/me", "/api/venues", "/api/venues/**", "/api/contacts/**").hasRole("OWNER")
                 .anyRequest().denyAll())
             .formLogin(f -> f.loginPage("/owner.html").loginProcessingUrl("/api/auth/login")
                 .successHandler((req,res,auth) -> res.setStatus(204))

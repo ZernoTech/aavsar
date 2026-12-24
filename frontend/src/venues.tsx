@@ -42,7 +42,7 @@ type Hall = {
   capacity: number;
   active: boolean;
 };
-type Inventory = { venues: Venue[]; halls: Hall[] };
+export type Inventory = { venues: Venue[]; halls: Hall[] };
 type Editor =
   | { type: "venue"; venue?: Venue }
   | { type: "hall"; venue: Venue; hall?: Hall };

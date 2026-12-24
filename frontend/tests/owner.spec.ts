@@ -7,6 +7,36 @@ for (const width of [1366, 390]) {
   test("owner journey at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     let logged = false;
+    const contacts = {
+      customers: [] as object[],
+      enquiries: [] as object[],
+      spaces: [] as object[],
+    };
+    await page.route("**/api/contacts**", (route) => {
+      const req = route.request();
+      if (req.method() === "GET") return route.fulfill({ json: contacts });
+      const body = req.postDataJSON();
+      if (req.url().endsWith("/customers"))
+        contacts.customers = [{ id: "c", ...body }];
+      else {
+        contacts.enquiries = [
+          {
+            ...body,
+            id: "e",
+            customer_id: body.customerId,
+            event_name: body.event,
+            start_date: body.start,
+            end_date: body.end,
+            follow_up: body.followUp,
+          },
+        ];
+        contacts.spaces = body.spaces.map((id: string) => ({
+          hall_id: id,
+          enquiry_id: "e",
+        }));
+      }
+      return route.fulfill({ status: 201, json: { id: "c" } });
+    });
     let venues: { id: string; name: string; address: string }[] = [];
     let halls: {
       id: string;
@@ -103,7 +133,9 @@ for (const width of [1366, 390]) {
     await page.getByLabel("Minimum guests").fill("301");
     await expect(page.locator(".hall")).toHaveCount(0);
     await page.getByLabel("Minimum guests").fill("250");
-    await page.getByRole("combobox", { name: "Facility" }).selectOption("PARKING");
+    await page
+      .getByRole("combobox", { name: "Facility" })
+      .selectOption("PARKING");
     await expect(page.locator(".hall")).toHaveCount(1);
     await page.getByLabel("Space type").selectOption("TERRACE");
     await expect(page.locator(".hall")).toHaveCount(0);
@@ -141,6 +173,28 @@ for (const width of [1366, 390]) {
     ).toBeLessThanOrEqual(width);
     await page.reload();
     await expect(page.getByText("400", { exact: true })).toBeVisible();
+    await page.getByRole("navigation").getByText("Customers").click();
+    await page.getByText("Add customer").click();
+    await page.getByLabel("Customer name").fill("Sample Customer");
+    await page.getByLabel("Phone number").fill("1234567890");
+    await page.getByText("Save customer").click();
+    await page.getByLabel("Event name").fill("Wedding");
+    await page.getByLabel("Start date").fill("2027-04-12");
+    await page.getByLabel("End date").fill("2027-04-13");
+    await page.getByLabel("Expected guests").fill("250");
+    await page.getByLabel(/Rose Room/).check();
+    await page.getByLabel("Next follow-up").fill("2027-03-01");
+    await page.getByText("Save enquiry").click();
+    await page.getByRole("button", { name: /Follow-ups/ }).click();
+    await expect(page.getByText("Wedding")).toBeVisible();
+    await expect(page.getByText(/Rose Room/)).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page.getByText("Edit enquiry").click();
+    await page.getByRole("combobox", { name: "Status" }).selectOption("Closed");
+    await page.getByText("Save enquiry").click();
+    await expect(page.locator(".record strong").first()).toHaveText("Closed");
     await page.getByRole("button", { name: "Account", exact: true }).click();
     await expect(page.getByText("owner@example.test")).toBeVisible();
     await page.getByText("Sign out").last().click();
