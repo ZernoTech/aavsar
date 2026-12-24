@@ -25,8 +25,20 @@ for (const width of [1366, 390]) {
         }),
       ),
     );
+    const slots: Record<string, unknown>[] = [];
+    const packages: Record<string, unknown>[] = [];
     await page.route("**/api/venues**", (route) => {
       const req = route.request();
+      if (req.url().endsWith("/pricing"))
+        return route.fulfill({ json: { slots, packages } });
+      if (req.url().includes("/slots")) {
+        const input = req.postDataJSON();
+        const rows = req.url().includes("/packages") ? packages : slots;
+        if (req.method() === "POST")
+          rows.push({ ...input, id: "3", slot_id: "3" });
+        else Object.assign(rows[0], input);
+        return route.fulfill({ status: 204 });
+      }
       if (req.method() === "GET")
         return route.fulfill({ json: { venues, halls } });
       const input = req.postDataJSON();
@@ -90,6 +102,22 @@ for (const width of [1366, 390]) {
     await expect(page.getByText("Archived")).toBeVisible();
     await page.getByRole("button", { name: "Restore" }).click();
     await expect(page.getByText("1 active · 400 guests")).toBeVisible();
+    await page.getByText("Pricing & slots").click();
+    await page.getByText("Add time slot").click();
+    await page.getByText("Evening", { exact: true }).click();
+    await page.getByLabel("End time").fill("01:00");
+    await page.getByLabel("Base rent").fill("25000.50");
+    await page.getByText("Save slot").click();
+    await expect(page.getByText(/17:00.*01:00.*next day/)).toBeVisible();
+    await page.getByText("Add package").click();
+    await page.getByLabel("Package name").fill("Reception");
+    await page.getByLabel("What’s included").fill("Lighting and stage");
+    await page.getByLabel("Package total").fill("32000");
+    await page.getByText("Save package").click();
+    await expect(page.getByText(/32,000.00 total/)).toBeVisible();
+    await page.getByText("Archive slot").click();
+    await page.getByText("Restore slot").click();
+    await expect(page.getByText("Reception")).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);

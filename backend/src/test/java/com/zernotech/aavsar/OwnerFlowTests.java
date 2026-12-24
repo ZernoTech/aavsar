@@ -52,6 +52,7 @@ class OwnerFlowTests {
         venues("GET", "", null, 401);
         String previousVenue = null;
         String previousHall = null;
+        String previousSlot = null;
         for (String source : new String[]{"SELF", "ADMIN"}) {
             String email = UUID.randomUUID() + "@example.test";
             String password = UUID.randomUUID().toString();
@@ -103,6 +104,32 @@ class OwnerFlowTests {
             assertFalse(saved.get("halls").get(0).get("active").asBoolean());
             assertEquals(400, saved.get("halls").get(0).get("capacity").asInt());
             venues("PATCH", hall, "{\"active\":true}", 204);
+            String base = hall.substring(hall.indexOf("/halls/"));
+            String slot = """
+                    {"name":"Evening","starts":"18:00","ends":"01:00","currency":"INR","rate":5000.25,"active":true}
+                    """;
+            String rental = """
+                    {"name":"Gold","inclusions":"Lighting","total":7200.50,"active":true}
+                    """;
+            if (previousSlot != null) {
+                venues("POST", base + "/slots/" + previousSlot + "/packages", rental, 404);
+                venues("GET", previousHall.substring(previousHall.indexOf("/halls/")) + "/pricing", null, 404);
+            }
+            venues("POST", base + "/slots", slot.replace("01:00","18:00"), 400);
+            venues("POST", base + "/slots", slot.replace("5000.25","-1"), 400);
+            previousSlot = json.readTree(venues("POST", base + "/slots", slot, 201)).get("id").asString();
+            venues("POST", base + "/slots", slot, 409);
+            String slotPath = base + "/slots/" + previousSlot;
+            String packages = slotPath + "/packages";
+            String pack = json.readTree(venues("POST", packages, rental, 201)).get("id").asString();
+            venues("POST", packages, rental, 409);
+            venues("PUT", packages + "/" + pack, rental.replace("7200.50","8800.75"), 204);
+            var pricing = json.readTree(venues("GET", base + "/pricing", null, 200));
+            assertEquals("01:00", pricing.get("slots").get(0).get("ends").asString());
+            assertEquals(8800.75, pricing.get("packages").get(0).get("total").asDouble());
+            venues("PUT", slotPath, slot.replace("true","false"), 204);
+            venues("POST", packages, rental, 404);
+            venues("PUT", slotPath, slot, 204);
             previousVenue = venue;
             previousHall = hall;
             call("logout", "", 204);

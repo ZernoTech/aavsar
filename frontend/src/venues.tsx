@@ -1,4 +1,5 @@
 import { useState, useEffect, type FormEvent } from "react";
+import { Pricing } from "./pricing";
 import {
   Building2,
   Users,
@@ -62,7 +63,11 @@ export function VenueSummary({
     <section className="card">
       <div className="row">
         <h2>Venues & halls</h2>
-        <strong>{data.venues.length === 1 ? "1 venue" : data.venues.length + " venues"}</strong>
+        <strong>
+          {data.venues.length === 1
+            ? "1 venue"
+            : data.venues.length + " venues"}
+        </strong>
       </div>
       <p>Across your business</p>
       {(
@@ -104,6 +109,7 @@ export function Venues({
     data.venues.length ? undefined : { type: "venue" },
   );
   const [busy, setBusy] = useState(false);
+  const [pricing, selectPricing] = useState<Hall>();
   const [message, say] = useState("");
   const [draft] = useState(() => {
     try {
@@ -116,6 +122,14 @@ export function Venues({
       return {};
     }
   });
+  if (pricing)
+    return (
+      <Pricing
+        hall={pricing}
+        venue={data.venues.find((v) => v.id === pricing.venue_id)?.name ?? ""}
+        back={() => selectPricing(undefined)}
+      />
+    );
   function start(next?: Editor) {
     say("");
     edit(next);
@@ -337,6 +351,18 @@ export function Venues({
                       <p>{h.capacity.toLocaleString()} guests</p>
                     </div>
                     <div className="row">
+                      {h.active && (
+                        <button
+                          disabled={busy}
+                          onClick={() => {
+                            say("");
+                            selectPricing(h);
+                            window.scrollTo(0, 0);
+                          }}
+                        >
+                          Pricing & slots
+                        </button>
+                      )}
                       <button
                         disabled={busy}
                         onClick={() => start({ type: "hall", hall: h, venue })}
