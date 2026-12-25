@@ -75,3 +75,10 @@ The register has no edit, correction, reversal or refund workflow yet. Avoid ent
 4. Select Complete event when the function ends. Count returned, damaged, missing and consumed units together before submitting. The four counts must cover every issued unit. Only returned units go back into usable stock.
 5. Record any outstanding payment against the agreed quotation. Review the history and balance, then select Close booking.
 6. Calendar cancellation is available before the event starts. Account for issued equipment first. Cancellation releases reservations and leaves the payment history intact. Refunds require separate handling.
+
+## Inventory
+
+1. Check Inventory before adding an item. Existing equipment from Bookings already appears here. Opening quantity includes usable units currently issued.
+2. Enter From and Until in IST to check planned availability. The register deducts peak overlapping allocations. Back-to-back events can reuse the same units. On hand instead subtracts all outstanding issues, regardless of scheduled dates.
+3. Record incoming units against an existing item with a unique delivery reference. Check Delivery history before retrying an interrupted submission.
+4. Open Booking activity to jump to the event for issue and reconciliation. Damaged, missing and consumed units reduce usable stock. Review future shortages after reconciliation.

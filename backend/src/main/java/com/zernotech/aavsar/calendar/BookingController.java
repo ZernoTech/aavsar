@@ -116,6 +116,24 @@ public class BookingController {
         db.update("insert into stock_items(name,quantity) values (?,?)",item.name().strip(),item.quantity());
     }
 
+    record Delivery(@NotBlank @Size(max=100) String reference, @Min(1) @Max(1000000) int quantity) {}
+
+    @GetMapping("/receipts")
+    public List<Map<String,Object>> receipts(Principal principal) {
+        authorize(principal);
+        return db.queryForList("select item_id,reference,quantity,received_at from stock_receipts order by received_at desc");
+    }
+
+    @PostMapping("/items/{item}/receive")
+    public void receive(Principal principal, @PathVariable UUID item, @Valid @RequestBody Delivery delivery) {
+        authorize(principal);
+        lockItem(item);
+        db.update("insert into stock_receipts(item_id,reference,quantity) values (?,?,?)",
+                item,delivery.reference().strip(),delivery.quantity());
+        require(db.update("update stock_items set quantity=quantity+? where id=? and quantity<=?",
+                delivery.quantity(),item,Integer.MAX_VALUE-delivery.quantity())==1);
+    }
+
     private void lockItem(UUID item) {
         require(!db.queryForList("select id from stock_items where id=? for update",item).isEmpty());
     }

@@ -45,7 +45,7 @@ type Stock = {
   missing: number;
   consumed: number;
 };
-type Data = {
+export type Data = {
   bookings: Booking[];
   tasks: Task[];
   items: { id: string; name: string; quantity: number }[];
@@ -86,9 +86,15 @@ function row(b: Booking) {
     </>
   );
 }
-export function Bookings({ calendar }: { calendar: () => void }) {
+export function Bookings({
+  calendar,
+  initialId,
+}: {
+  initialId: string;
+  calendar: () => void;
+}) {
   const [data, set] = useState<Data>();
-  const [id, open] = useState("");
+  const [id, open] = useState(initialId);
   const [query, search] = useState("");
   const [filter, select] = useState("");
   const [busy, wait] = useState(false);
@@ -152,7 +158,9 @@ export function Bookings({ calendar }: { calendar: () => void }) {
     const f = e.currentTarget;
     const values: Record<string, FormDataEntryValue | number> =
       Object.fromEntries(new FormData(f));
-    for (const field of f.querySelectorAll<HTMLInputElement>('input[type="number"]')) {
+    for (const field of f.querySelectorAll<HTMLInputElement>(
+      'input[type="number"]',
+    )) {
       values[field.name] = field.valueAsNumber;
     }
     void write(path, values, f);

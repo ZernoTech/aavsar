@@ -368,11 +368,22 @@ for (const width of [1366, 390]) {
       title: string;
       assignee: string;
     }[] = [];
+    const chair = { name: "Chair", id: "c", quantity: 12 };
     await page.route("**/api/bookings**", (route) => {
+      if (route.request().url().endsWith("/receipts"))
+        return route.fulfill({ json: [] });
+      if (route.request().url().endsWith("/receive"))
+        chair.quantity += route.request().postDataJSON().quantity;
       const req = route.request();
       if (req.method() === "GET")
         return route.fulfill({
-          json: { bookings: [event], tasks, history: [], items: [], stock: [] },
+          json: {
+            bookings: [event],
+            tasks,
+            history: [],
+            items: [chair],
+            stock: [],
+          },
         });
       if (req.url().endsWith("/stage")) event.stage = req.postDataJSON().stage;
       if (req.url().endsWith("/tasks"))
@@ -402,6 +413,46 @@ for (const width of [1366, 390]) {
       await page.getByText(text, { exact: true }).click();
     }
     await expect(page.getByText("Closed", { exact: true })).toBeVisible();
+    const events = [
+      ["09", "12"],
+      ["11", "13"],
+      ["13", "16"],
+    ].map(([a, b], index) => ({
+      ...event,
+      id: String(index),
+      stage: "Confirmed",
+      starts: "2027-04-14T" + a + ":00",
+      ends: "2027-04-14T" + b + ":00",
+    }));
+    await page.route("**/api/bookings", (route) =>
+      route.fulfill({
+        json: {
+          bookings: events,
+          items: [chair],
+          tasks: [],
+          history: [],
+          stock: events.map((b, index) => ({
+            booking_id: b.id,
+            item_id: "c",
+            quantity: [4, 3, 6][index],
+          })),
+        },
+      }),
+    );
+    await page.getByRole("navigation").getByText("Inventory").click();
+    await page.getByLabel("From", { exact: true }).fill("2027-04-14T09:00");
+    await page.getByLabel("Until", { exact: true }).fill("2027-04-14T16:00");
+    await expect(
+      page.getByText("Available for entire period 5", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("On hand 12")).toBeVisible();
+    await page.getByLabel("Delivery reference").fill("INV-42");
+    await page.getByLabel("Units received").fill("5");
+    await page.getByText("Receive stock", { exact: true }).click();
+    await expect(page.getByText("On hand 17")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);

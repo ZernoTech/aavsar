@@ -321,6 +321,13 @@ class OwnerFlowTests {
         api("POST",path+"/stage","{\"stage\":\"Closed\"}",200);
         api("POST","/calendar/"+booked+"/cancel","{}",409);
         assertEquals(17,json.readTree(api("GET","/bookings",null,200)).get("items").get(0).get("quantity").asInt());
+        String receiptPath="/bookings/items/"+item+"/receive";
+        String delivery="{\"reference\":\"INV-42\",\"quantity\":5}";
+        api("POST",receiptPath,delivery,200);
+        api("POST",receiptPath,delivery.replace("INV","inv"),409);
+        api("POST",receiptPath,delivery.replace(":5",":0"),400);
+        assertEquals(1,json.readTree(api("GET","/bookings/receipts",null,200)).size());
+        assertEquals(22,json.readTree(api("GET","/bookings",null,200)).get("items").get(0).get("quantity").asInt());
     }
 
     String payment(String q,int previous,int amount) {

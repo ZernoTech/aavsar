@@ -1,6 +1,7 @@
 import { Calendar } from "./calendar";
 import { Bookings } from "./bookings";
-import { ClipboardList } from "lucide-react";
+import { Inventory } from "./inventoryPanel";
+import { Boxes, ClipboardList } from "lucide-react";
 import { Venues, VenueSummary, useInventory } from "./venues";
 import { Contacts } from "./contacts";
 import { UsersRound } from "lucide-react";
@@ -202,6 +203,7 @@ const pages = [
   "Customers",
   "Calendar",
   "Bookings",
+  "Inventory",
   "Account",
 ];
 const icons = [
@@ -210,6 +212,7 @@ const icons = [
   UsersRound,
   CalendarDays,
   ClipboardList,
+  Boxes,
   CircleUserRound,
 ];
 function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
@@ -217,7 +220,9 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
   const [page, go] = useState(0);
   const [msg, say] = useState("");
   const [initialLead, setLead] = useState("");
+  const [bookingId, setBookingId] = useState("");
   function nav(i: number) {
+    setBookingId("");
     setLead("");
     go(i);
     say("");
@@ -271,7 +276,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
       <main className="content">
         <header>
           <h2>{pages[page]}</h2>
-          <button onClick={() => nav(5)} className="profile">
+          <button onClick={() => nav(6)} className="profile">
             <span>{initials}</span>Owner
           </button>
         </header>
@@ -335,7 +340,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                     <CalendarDays /> {days ? "Ends" : "Ended"}{" "}
                     {date(owner.trial_ends_at)}
                   </p>
-                  <button onClick={() => nav(5)}>
+                  <button onClick={() => nav(6)}>
                     View account <ArrowRight />
                   </button>
                 </section>
@@ -360,8 +365,18 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
           {page === 3 && data && (
             <Calendar inventory={data} initial={initialLead} />
           )}
-          {page === 4 && <Bookings calendar={() => nav(3)} />}
+          {page === 4 && (
+            <Bookings initialId={bookingId} calendar={() => nav(3)} />
+          )}
           {page === 5 && (
+            <Inventory
+              view={(id) => {
+                nav(4);
+                setBookingId(id);
+              }}
+            />
+          )}
+          {page === 6 && (
             <section className="card single">
               <small>BUSINESS ACCOUNT</small>
               <h2>{owner.name}</h2>
