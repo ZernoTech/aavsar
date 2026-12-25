@@ -52,7 +52,7 @@ public class CalendarController {
 
     private List<Map<String,Object>> events(LocalDateTime start, LocalDateTime end) {
         return db.queryForList("""
-            select b.id,b.enquiry_id,b.event_name,b.guests,c.name as customer,s.hall_id,
+            select b.id,b.enquiry_id,b.stage,b.event_name,b.guests,c.name as customer,s.hall_id,
                    to_char(b.starts,'YYYY-MM-DD"T"HH24:MI') as starts,
                    to_char(b.ends,'YYYY-MM-DD"T"HH24:MI') as ends
             from bookings b join booking_spaces s on s.booking_id=b.id
@@ -84,6 +84,11 @@ public class CalendarController {
     public Map<String,UUID> confirm(Principal principal,@PathVariable UUID enquiry,@Valid @RequestBody Request input) {
         authorize(principal);
         var selected = spaces(input);
+        if (!Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select from quotations q where q.enquiry_id=? and q.accepted_at is not null
+                    and (q.offered_total=0 or exists(select from payments p where p.quote_id=q.id)))
+                """,Boolean.class,enquiry)))
+            throw new ResponseStatusException(HttpStatus.PRECONDITION_FAILED);
         try {
             var ids = db.queryForList("""
                 insert into bookings(enquiry_id,event_name,guests,starts,ends)
@@ -92,6 +97,7 @@ public class CalendarController {
                 """,UUID.class,input.start(),input.end(),enquiry);
             if (ids.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             UUID id = ids.getFirst();
+            db.update("insert into booking_history(booking_id,stage) values (?,'Confirmed')",id);
             for (UUID space : selected)
                 db.update("insert into booking_spaces(booking_id,hall_id,starts,ends) values (?,?,?,?)",
                         id,space,input.start(),input.end());
@@ -109,8 +115,12 @@ public class CalendarController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancel(Principal principal,@PathVariable UUID id) {
         authorize(principal);
-        if (db.update("update bookings set cancelled_at=now() where id=? and cancelled_at is null",id)!=1)
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (db.update("update bookings set stage='Cancelled',cancelled_at=now() where id=? and stage in ('Confirmed','Preparing')",id)!=1)
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (Boolean.TRUE.equals(db.queryForObject("select exists(select from booking_stock where booking_id=? and issued_at is not null and settled_at is null)",Boolean.class,id)))
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        db.update("update booking_stock set released_at=now() where booking_id=? and issued_at is null and released_at is null",id);
+        db.update("insert into booking_history(booking_id,stage) values (?,'Cancelled')",id);
         db.update("update booking_spaces set released=true where booking_id=?",id);
     }
 }

@@ -1,4 +1,6 @@
 import { Calendar } from "./calendar";
+import { Bookings } from "./bookings";
+import { ClipboardList } from "lucide-react";
 import { Venues, VenueSummary, useInventory } from "./venues";
 import { Contacts } from "./contacts";
 import { UsersRound } from "lucide-react";
@@ -199,6 +201,7 @@ const pages = [
   "Venues & spaces",
   "Customers",
   "Calendar",
+  "Bookings",
   "Account",
 ];
 const icons = [
@@ -206,6 +209,7 @@ const icons = [
   Building2,
   UsersRound,
   CalendarDays,
+  ClipboardList,
   CircleUserRound,
 ];
 function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
@@ -267,7 +271,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
       <main className="content">
         <header>
           <h2>{pages[page]}</h2>
-          <button onClick={() => nav(4)} className="profile">
+          <button onClick={() => nav(5)} className="profile">
             <span>{initials}</span>Owner
           </button>
         </header>
@@ -331,7 +335,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                     <CalendarDays /> {days ? "Ends" : "Ended"}{" "}
                     {date(owner.trial_ends_at)}
                   </p>
-                  <button onClick={() => nav(4)}>
+                  <button onClick={() => nav(5)}>
                     View account <ArrowRight />
                   </button>
                 </section>
@@ -356,7 +360,8 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
           {page === 3 && data && (
             <Calendar inventory={data} initial={initialLead} />
           )}
-          {page === 4 && (
+          {page === 4 && <Bookings calendar={() => nav(3)} />}
+          {page === 5 && (
             <section className="card single">
               <small>BUSINESS ACCOUNT</small>
               <h2>{owner.name}</h2>

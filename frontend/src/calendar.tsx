@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import type { Inventory } from "./venues";
 
 type EventRow = {
+  stage: string;
   id: string;
   enquiry_id: string;
   event_name: string;
@@ -171,6 +172,12 @@ export function Calendar({
     say("");
     try {
       const r = await post(confirming ? "/confirm/" + lead : "/check", body);
+      if (r.status === 412) {
+        say(
+          "Open Customers → Enquiries → Quotations. Mark the quote agreed and record the advance before confirming.",
+        );
+        return;
+      }
       if (r.status === 409) {
         result(undefined);
         say(
@@ -209,7 +216,9 @@ export function Calendar({
       say("Booking cancelled. Its reservations have been released.");
       reload((v) => v + 1);
     } catch {
-      say("Unable to cancel. Refresh the calendar.");
+      say(
+        "Check the booking stage and reconcile any issued equipment before cancelling.",
+      );
     } finally {
       wait(false);
     }
@@ -380,7 +389,15 @@ export function Calendar({
               </div>
               <div className="row">
                 <button onClick={() => pick(today())}>Today</button>
-                <button disabled={busy} onClick={() => { say(""); reload(v => v + 1); }}>Refresh</button>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    say("");
+                    reload((v) => v + 1);
+                  }}
+                >
+                  Refresh
+                </button>
               </div>
             </div>
             <div className="tools">
@@ -418,7 +435,12 @@ export function Calendar({
                     return (
                       <button
                         key={d}
-                        aria-label={fmt(d) + ", " + count + (count === 1 ? " booking" : " bookings")}
+                        aria-label={
+                          fmt(d) +
+                          ", " +
+                          count +
+                          (count === 1 ? " booking" : " bookings")
+                        }
                         aria-pressed={day === d}
                         className={count ? "marked" : ""}
                         style={
@@ -446,7 +468,7 @@ export function Calendar({
                   <article className="entryCard" key={r.id}>
                     <div className="row">
                       <h2>{r.event_name}</h2>
-                      <strong>Confirmed</strong>
+                      <strong>{r.stage || "Confirmed"}</strong>
                     </div>
                     <p>
                       {r.customer} · {r.guests} guests
@@ -460,9 +482,12 @@ export function Calendar({
                         .map((x) => name(x.hall_id))
                         .join(", ")}
                     </p>
-                    <button disabled={busy} onClick={() => cancel(r)}>
-                      Cancel booking
-                    </button>
+                    {(!r.stage ||
+                      ["Confirmed", "Preparing"].includes(r.stage)) && (
+                      <button disabled={busy} onClick={() => cancel(r)}>
+                        Cancel booking
+                      </button>
+                    )}
                   </article>
                 ))}
               </>

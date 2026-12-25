@@ -1057,3 +1057,58 @@ dd {
     flex-direction: column;
   }
 }
+
+.bookings .steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 24px 0;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+}
+.bookings .steps p {
+  font-size: 12px;
+}
+.bookings .record h2 {
+  margin: 10px 0;
+}
+.bookings .record .row {
+  margin: 12px 0;
+}
+.bookings .task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bookings .task input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--forest);
+}
+.bookings .counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  text-transform: capitalize;
+}
+.bookings .allocation {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.bookings .allocation b {
+  font: 600 18px "DM Sans Variable";
+}
+.bookings details summary {
+  cursor: pointer;
+  margin: 12px 0;
+}
+@media (max-width: 880px) {
+  aside nav button:nth-child(n + 4) {
+    grid-column: span 2;
+  }
+  .bookings .counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

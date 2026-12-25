@@ -263,6 +263,18 @@ class OwnerFlowTests {
         String check = "/calendar/check";
         String confirm = "/calendar/confirm/";
         api("POST",check,period.replace("04-14","04-11"),400);
+        api("POST",confirm+first,period,412);
+        for(String lead : java.util.List.of(first,second)) {
+            String quote="/quotes/"+lead;
+            api("POST",quote,"""
+                {"previous":0,"currency":"INR","items":[{"description":"Rental","rate":500,"quantity":1}],
+                 "total":500,"terms":"","note":""}
+                """,201);
+            api("POST",quote+"/1/accept","{}",204);
+            api("POST",confirm+lead,period,412);
+            String q=json.readTree(api("GET",quote,null,200)).get("history").get(0).get("id").asString();
+            api("POST","/payments/"+lead,payment(q,0,100),200);
+        }
         assertTrue(json.readTree(api("POST",check,period,200)).isEmpty());
         String token=json.readTree(call("csrf",null,200).body()).get("token").asString();
         var attempts=java.util.stream.Stream.of(first,second).map(id->client.sendAsync(
@@ -281,7 +293,39 @@ class OwnerFlowTests {
         String next=period.replace("04-14T01:00","04-14T07:00").replace("04-12T09:00","04-14T01:00");
         assertTrue(json.readTree(api("POST",check,next,200)).isEmpty());
         api("POST","/calendar/"+id+"/cancel","{}",204);
-        api("POST",confirm+remaining,both,201);
+        String booked=json.readTree(api("POST",confirm+remaining,both,201)).get("id").asString();
         assertEquals(2,json.readTree(api("GET","/calendar?start=2027-04-13T00:00&end=2027-04-14T00:00",null,200)).size());
+        String path="/bookings/"+booked;
+        api("POST",path+"/stage","{\"stage\":\"Closed\"}",409);
+        api("POST",path+"/tasks","{\"title\":\"Prepare stage\",\"assignee\":\"Manager\"}",200);
+        api("POST","/bookings/items","{\"name\":\"Chair\",\"quantity\":20}",200);
+        var list=json.readTree(api("GET","/bookings",null,200));
+        assertEquals(2,list.get("bookings").size());
+        String task=list.get("tasks").get(0).get("id").asString();
+        String item=list.get("items").get(0).get("id").asString();
+        String stock=path+"/stock/"+item;
+        api("POST",path+"/reserve","{\"item\":\""+item+"\",\"quantity\":21}",409);
+        api("POST",path+"/reserve","{\"item\":\""+item+"\",\"quantity\":20}",200);
+        api("POST",path+"/stage","{\"stage\":\"Preparing\"}",200);
+        api("POST",path+"/stage","{\"stage\":\"In progress\"}",409);
+        api("PUT",path+"/tasks/"+task+"?done=true","{}",200);
+        api("POST",stock+"/issue","{}",200);
+        api("POST","/calendar/"+booked+"/cancel","{}",409);
+        api("POST",path+"/stage","{\"stage\":\"In progress\"}",200);
+        api("POST",path+"/stage","{\"stage\":\"Completed\"}",200);
+        api("POST",stock+"/return","{\"returned\":19,\"damaged\":0,\"missing\":0,\"consumed\":0}",409);
+        api("POST",stock+"/return","{\"returned\":17,\"damaged\":1,\"missing\":1,\"consumed\":1}",200);
+        api("POST",path+"/stage","{\"stage\":\"Closed\"}",409);
+        String q=json.readTree(api("GET","/quotes/"+remaining,null,200)).get("history").get(0).get("id").asString();
+        api("POST","/payments/"+remaining,payment(q,1,400),200);
+        api("POST",path+"/stage","{\"stage\":\"Closed\"}",200);
+        api("POST","/calendar/"+booked+"/cancel","{}",409);
+        assertEquals(17,json.readTree(api("GET","/bookings",null,200)).get("items").get(0).get("quantity").asInt());
+    }
+
+    String payment(String q,int previous,int amount) {
+        return """
+            {"quoteId":"%s","requestId":"%s","previous":%d,"amount":%d,"receivedOn":"2025-01-01","method":"Cash","reference":""}
+            """.formatted(q,UUID.randomUUID(),previous,amount);
     }
 }

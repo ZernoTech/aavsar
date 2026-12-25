@@ -37,7 +37,7 @@ class OwnerSecurity {
                     .anyRequest().denyAll()).build();
         }
         return http.authorizeHttpRequests(a -> a
-                .requestMatchers("/api/calendar/**", "/api/quotes/**", "/api/payments/**").hasRole("OWNER")
+                .requestMatchers("/api/calendar/**", "/api/quotes/**", "/api/payments/**", "/api/bookings/**").hasRole("OWNER")
                 .requestMatchers("/api/health", "/owner.html", "/api/auth/csrf",
                         "/api/auth/register", "/api/auth/activate", "/error").permitAll()
                 .requestMatchers("/api/auth/me", "/api/venues", "/api/venues/**", "/api/contacts/**").hasRole("OWNER")

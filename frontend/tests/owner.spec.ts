@@ -352,6 +352,59 @@ for (const width of [1366, 390]) {
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByText("Cancel booking").click();
     await expect(page.getByText(/No confirmed bookings/)).toBeVisible();
+    const event = {
+      ...slot,
+      stage: "Confirmed",
+      phone: "1234567890",
+      agreed: 60000,
+      paid: 60000,
+      spaces: "Rose Room",
+      currency: "INR",
+    };
+    const tasks: {
+      id: string;
+      booking_id: string;
+      done: boolean;
+      title: string;
+      assignee: string;
+    }[] = [];
+    await page.route("**/api/bookings**", (route) => {
+      const req = route.request();
+      if (req.method() === "GET")
+        return route.fulfill({
+          json: { bookings: [event], tasks, history: [], items: [], stock: [] },
+        });
+      if (req.url().endsWith("/stage")) event.stage = req.postDataJSON().stage;
+      if (req.url().endsWith("/tasks"))
+        tasks.push({
+          ...req.postDataJSON(),
+          id: "task",
+          booking_id: "r",
+          done: false,
+        });
+      if (req.method() === "PUT") tasks[0].done = true;
+      return route.fulfill({ status: 200 });
+    });
+    await page.getByRole("navigation").getByText("Bookings").click();
+    await page.getByText("View booking").click();
+    await page.getByLabel("Task", { exact: true }).fill("Prepare stage");
+    await page.getByLabel("Assigned to").fill("Anita");
+    await page.getByText("Add task").click();
+    await expect(page.getByText(/Prepare stage/)).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByText("Start preparation").click();
+    await expect(page.getByText("Start event")).toBeDisabled();
+    const task = page.getByRole("checkbox", { name: /Prepare stage/ });
+    await task.click();
+    await expect(task).toBeChecked();
+    for (const text of ["Start event", "Complete event", "Close booking"]) {
+      page.once("dialog", (dialog) => dialog.accept());
+      await page.getByText(text, { exact: true }).click();
+    }
+    await expect(page.getByText("Closed", { exact: true })).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
     await page.getByRole("navigation").getByText("Customers").click();
     await page.getByRole("button", { name: /Follow-ups/ }).click();
     expect(

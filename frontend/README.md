@@ -41,7 +41,7 @@ A matching phone number and case-insensitive name are treated as a duplicate wit
 1. Open **Calendar → Check availability** to check space options without a customer record. For a reservation, open **Customers → Enquiries → Check availability** on an open enquiry or select that enquiry in Calendar.
 2. Review the start and end in India local time. An enquiry for 12–13 April defaults to 12 April at 00:00 through 14 April at 00:00. Change the times for shorter or overnight events. The reservation spans every night in between. The exact end time can be used for another booking.
 3. Select one or more active spaces and choose **Check availability**. All selected spaces use the same interval. A conflict identifies the event and its actual times. Adjust the selection or dates and recheck. Checking alone never reserves a space.
-4. When all spaces are free, choose **Confirm booking**. The whole set is saved together or none is saved. The enquiry shows Booked and its follow-up is cleared. Pricing templates, payments and inventory allocations are separate from this confirmation.
+4. With an agreed quote, a payment on any positive total and all spaces free, choose **Confirm booking**. The whole set is saved together or none is saved. The enquiry shows Booked and its follow-up is cleared. Pricing templates, payments and inventory allocations are separate from this confirmation.
 5. Use the month arrows, date input and space filter to inspect confirmed events. Use Refresh to see other sessions’ changes. Each booking counts once per day even with multiple spaces.
 6. **Cancel booking** releases every space on that booking after confirmation. The cancelled record stays in the database. The enquiry returns to its prior status. Re-enter a follow-up if needed. To change dates, check the alternative first. Cancellation and a new confirmation are separate actions.
 
@@ -66,3 +66,12 @@ Quote amounts are per currency with two decimal places. No automatic tax calcula
 6. Use **Check availability** to continue to the booking calendar for an open enquiry. Payment does not reserve spaces. Cancelling a booking does not reverse a payment.
 
 The register has no edit, correction, reversal or refund workflow yet. Avoid entering sample payments in a real account. The receipt is a payment acknowledgement, not a tax invoice.
+
+## Run a booking
+
+1. In Customers, open the enquiry and agree the quotation. Record the actual advance and issue its receipt. A zero total needs no advance.
+2. Check the dates and spaces in Calendar, then confirm. Open Bookings and choose View booking.
+3. Start preparation. Add tasks with staff names and reserve equipment for the booking dates. Check off tasks and issue or release every reservation before selecting Start event.
+4. Select Complete event when the function ends. Count returned, damaged, missing and consumed units together before submitting. The four counts must cover every issued unit. Only returned units go back into usable stock.
+5. Record any outstanding payment against the agreed quotation. Review the history and balance, then select Close booking.
+6. Calendar cancellation is available before the event starts. Account for issued equipment first. Cancellation releases reservations and leaves the payment history intact. Refunds require separate handling.
