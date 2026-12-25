@@ -1,5 +1,6 @@
 import { useState, useEffect, type FormEvent } from "react";
 import { ArrowLeft, Printer, Plus } from "lucide-react";
+import { Payments } from "./payments";
 
 type EventInfo = {
   business: string;
@@ -24,7 +25,7 @@ type Product = Line & {
   currency: string;
   preferred: boolean;
 };
-type Quote = {
+export type Quote = {
   id: string;
   revision: number;
   issued_at: string;
@@ -69,10 +70,13 @@ function Identity({ info }: { info: EventInfo }) {
 export function Quotes({
   enquiry,
   back,
+  schedule,
 }: {
   enquiry: string;
   back: () => void;
+  schedule?: () => void;
 }) {
+  const [payments, showPayments] = useState(false);
   const url = "/api/quotes/" + enquiry;
   const [data, set] = useState<Data>();
   const [index, select] = useState(0);
@@ -106,6 +110,16 @@ export function Quotes({
   const latest = data.history[0],
     q = data.history[index];
   const locked = !!latest?.accepted_at || data.event.status === "Closed";
+  if (payments && latest?.accepted_at)
+    return (
+      <Payments
+        enquiry={enquiry}
+        quote={latest}
+        closed={data.event.status === "Closed"}
+        back={() => showPayments(false)}
+        schedule={schedule}
+      />
+    );
   const snapshot = mode === "price" ? latest?.snapshot : undefined;
   const standard = snapshot
     ? cents(latest.standard_total)
@@ -190,6 +204,11 @@ export function Quotes({
         <>
           <div className="row toolbar">
             <h2>Quotations</h2>
+            {latest?.accepted_at && (
+              <button className="primary" onClick={() => showPayments(true)}>
+                Payments & receipts
+              </button>
+            )}
             {!locked && (
               <button
                 className="primary"

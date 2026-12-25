@@ -41,6 +41,7 @@ for (const width of [1366, 390]) {
       else {
         const b = req.postDataJSON();
         history.unshift({
+          id: "quote-test",
           revision: history.length + 1,
           issued_at: "2027-02-01",
           currency: "INR",
@@ -54,6 +55,29 @@ for (const width of [1366, 390]) {
         });
       }
       return route.fulfill({ status: 204 });
+    });
+    const receipts: Record<string, unknown>[] = [];
+    let paid = 0;
+    await page.route("**/api/payments/**", (route) => {
+      const request = route.request();
+      if (request.method() === "GET")
+        return route.fulfill({
+          json: { paid, balance: 60000 - paid, receipts },
+        });
+      const body = request.postDataJSON();
+      const receipt_id = "test-" + body.requestId;
+      paid += Number(body.amount);
+      receipts.unshift({
+        receipt_id,
+        sequence_no: receipts.length + 1,
+        amount: Number(body.amount),
+        balance_after: 60000 - paid,
+        method: body.method,
+        reference: body.reference,
+        received_on: body.receivedOn,
+        recorded_at: "2027-03-01",
+      });
+      return route.fulfill({ json: { receipt_id } });
     });
     let booked = false;
     const slot = {
@@ -280,6 +304,31 @@ for (const width of [1366, 390]) {
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByText("Mark agreed").click();
     await expect(page.locator(".quoteSheet")).toContainText("Agreed total");
+    await page.getByText("Payments & receipts").click();
+    await page.getByLabel("Amount received").fill("20000");
+    await page.getByLabel("Payment method").selectOption("UPI");
+    await page.getByLabel("Transaction reference").fill("DEMO-001");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByText("Record & issue receipt").click();
+    await expect(page.locator(".quoteSheet")).toContainText("40,000.00");
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator(".quoteSheet")).toBeVisible();
+    await expect(page.getByText("Internal only")).toHaveCount(0);
+    await page.emulateMedia({ media: "screen" });
+    await page.getByRole("button", { name: "Payment history" }).click();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page.getByLabel("Amount received").fill("40000");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByText("Record & issue receipt").click();
+    await expect(page.locator(".quoteSheet")).toContainText("Final payment");
+    await page.getByRole("button", { name: "Payment history" }).click();
+    await expect(page.getByText("Paid in full")).toBeVisible();
+    await page.getByText("View receipt #1").click();
+    await expect(page.locator(".quoteSheet")).toContainText("40,000.00");
+    await page.getByRole("button", { name: "Payment history" }).click();
+    await page.getByText("Back to quotation").click();
     await page.getByText("Back to enquiries").click();
     await page.getByText("Check availability").click();
     await expect(page.getByLabel("End date and time")).toHaveValue(

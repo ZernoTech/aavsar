@@ -1027,3 +1027,33 @@ dd {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 }
+.payments .grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.payments .quoteTotal strong {
+  display: inline-block;
+  padding: 4px 0;
+}
+.payments .paymentRow {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.payments .paymentRow button {
+  margin-top: 9px;
+}
+.payments .line {
+  overflow-wrap: anywhere;
+}
+.payments .line span {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 760px) {
+  .payments .grid {
+    grid-template-columns: 1fr;
+  }
+  .payments .quoteTotal {
+    align-items: start;
+    flex-direction: column;
+  }
+}

@@ -169,7 +169,10 @@ class OwnerFlowTests {
                 api("POST","/contacts/enquiries",enquiry.replace(spaceId,previousHall.substring(previousHall.lastIndexOf('/')+1)),404);
             }
             String lead = json.readTree(api("POST","/contacts/enquiries",enquiry,201)).get("id").asString();
-            if (previousQuote != null) api("GET",previousQuote,null,404);
+            if (previousQuote != null) {
+                api("GET",previousQuote,null,404);
+                api("GET",previousQuote.replace("/quotes/","/payments/"),null,404);
+            }
             previousQuote = "/quotes/" + lead;
             quote(previousQuote, pack, packages, rental);
             api("PUT","/contacts/enquiries/"+lead,enquiry.replace("New","Closed"),204);
@@ -200,6 +203,7 @@ class OwnerFlowTests {
         api("POST",path,offer.replace("INR","USD"),409);
         api("POST",path,offer.replace("18000","-1"),400);
         api("POST",path,offer,201);
+        api("GET",path.replace("/quotes/","/payments/"),null,404);
         api("POST",path,offer,409);
         venues("PUT",packages+"/"+pack,rental,204);
         String revised = """
@@ -216,6 +220,38 @@ class OwnerFlowTests {
         assertEquals(17500,history.get(0).get("offered_total").asInt());
         assertEquals(history.get(1).get("snapshot"),history.get(0).get("snapshot"));
         assertFalse(history.get(0).get("accepted_at").isNull());
+        payments(path.replace("/quotes/","/payments/"),history.get(0).get("id").asString());
+    }
+
+    void payments(String path,String quote) throws Exception {
+        String key=UUID.randomUUID().toString();
+        String advance="""
+            {"quoteId":"%s","requestId":"%s","previous":0,"amount":"5000.25",
+             "receivedOn":"2025-01-01","method":"UPI","reference":"TEST-1"}
+            """.formatted(quote,key);
+        api("POST",path,advance.replace("5000.25","0"),400);
+        api("POST",path,advance.replace("5000.25","17500.01"),400);
+        api("POST",path,advance.replace("2025","2999"),400);
+        String receipt=api("POST",path,advance,200);
+        assertEquals(receipt,api("POST",path,advance,200));
+        api("POST",path,advance.replace("5000.25","1"),409);
+        String next=advance.replace("previous\":0","previous\":1");
+        api("POST",path,next.replace(key,UUID.randomUUID().toString()),409);
+        String token=json.readTree(call("csrf",null,200).body()).get("token").asString();
+        var requests=java.util.stream.Stream.of("A","B").map(ref->client.sendAsync(
+            HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api"+path))
+            .header("X-CSRF-TOKEN",token).header("Content-Type","application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(next.replace(key,UUID.randomUUID().toString())
+                .replace("TEST-1","TEST-"+ref))).build(),HttpResponse.BodyHandlers.ofString())).toList();
+        assertEquals(java.util.List.of(200,409),requests.stream().map(f->f.join().statusCode()).sorted().toList());
+        String last=next.replace(key,UUID.randomUUID().toString()).replace("previous\":1","previous\":2")
+                .replace("TEST-1","TEST-FINAL").replace("5000.25","7499.50");
+        api("POST",path,last,200);
+        var ledger=json.readTree(api("GET",path,null,200));
+        assertEquals(3,ledger.get("receipts").size());
+        assertEquals(12499.75,ledger.get("receipts").get(2).get("balance_after").asDouble());
+        assertEquals(17500,ledger.get("paid").asInt());
+        assertEquals(0,ledger.get("balance").asInt());
     }
 
     void calendar(String enquiry,String space,String other) throws Exception {

@@ -55,3 +55,14 @@ A matching phone number and case-insensitive name are treated as a duplicate wit
 6. After offline agreement, select Mark agreed on the latest revision. This locks pricing for that enquiry. Acceptance does not collect an advance, reserve inventory or confirm any dates. Confirm availability separately through the calendar.
 
 Quote amounts are per currency with two decimal places. No automatic tax calculation, signature or payment receipt is included.
+
+## Recording offline payments
+
+1. Sign in as an owner and open **Customers → Enquiries → Quotations**. Confirm the customer, event, currency and agreed revision. Only an agreed quote can receive payments.
+2. Choose **Payments & receipts**. Compare the outstanding balance and existing receipts with your records before entering money. Closed enquiries are read-only.
+3. Enter only the amount already collected, the date received (India local date), the method and an optional transaction reference. Do not enter card or bank details. The application records offline transactions. It does not transfer funds.
+4. Check the amount and reference, select **Record & issue receipt** and confirm. The first partial payment is an advance. Subsequent entries are instalments until the remaining balance reaches zero. Each receipt retains its original balance and unique ID.
+5. Use **Print / Save PDF** on the receipt. **Payment history** lets you reprint old receipts. If a request times out or another operator records money, refresh and reconcile before entering anything again. A fresh manual entry with no reference is a distinct transaction.
+6. Use **Check availability** to continue to the booking calendar for an open enquiry. Payment does not reserve spaces. Cancelling a booking does not reverse a payment.
+
+The register has no edit, correction, reversal or refund workflow yet. Avoid entering sample payments in a real account. The receipt is a payment acknowledgement, not a tax invoice.

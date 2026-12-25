@@ -185,6 +185,11 @@ export function Contacts({
     return (
       <Quotes
         enquiry={quote}
+        schedule={
+          data.enquiries.some((e) => e.id === quote && e.status === "Booked")
+            ? undefined
+            : () => schedule(quote)
+        }
         back={() => {
           setQuote("");
           load().catch(() => say("Refresh to update enquiries."));
