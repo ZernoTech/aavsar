@@ -82,3 +82,11 @@ The register has no edit, correction, reversal or refund workflow yet. Avoid ent
 2. Enter From and Until in IST to check planned availability. The register deducts peak overlapping allocations. Back-to-back events can reuse the same units. On hand instead subtracts all outstanding issues, regardless of scheduled dates.
 3. Record incoming units against an existing item with a unique delivery reference. Check Delivery history before retrying an interrupted submission.
 4. Open Booking activity to jump to the event for issue and reconciliation. Damaged, missing and consumed units reduce usable stock. Review future shortages after reconciliation.
+
+### Stock controls
+
+1. Open Item settings for each item. Set a category, a whole-unit label, a minimum and optionally an estimated unit cost in INR. Changing the label does not convert quantities. Search also matches categories and units.
+2. Low stock lists items whose usable quantity is at or below the minimum. Equipment temporarily issued still counts towards usable stock.
+3. Add suppliers and contact details in Suppliers. Select one and enter the actual per-unit purchase price when receiving a delivery. Purchase prices remain separate from the estimated cost.
+4. Review damaged and missing counts below each item. After verifying the equipment is usable, record repairs or recovered units against the original event. This restores usable stock without altering the original return or reopening the booking. Consumed items cannot be recovered.
+5. Choose Print report to print or save the filtered stock register as PDF. Estimated value uses usable quantity times the current estimated unit cost. Unpriced records are counted separately. A date range affects availability only.

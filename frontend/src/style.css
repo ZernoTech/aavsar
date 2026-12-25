@@ -1112,3 +1112,46 @@ dd {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+.register .lowStock,
+.register button[aria-pressed="true"] {
+  background: #fff1d8;
+  color: #88410e;
+  padding: 6px 12px;
+  border-radius: 8px;
+}
+.register .stockSummary {
+  background: #edf6f0;
+}
+.register .tools label {
+  min-width: 0;
+  flex: 1 1 165px;
+}
+.register .tools input,
+.register .tools select {
+  width: 100%;
+}
+.register .card {
+  overflow-wrap: anywhere;
+}
+@media print {
+  .shell:has(.register) {
+    display: block;
+    background: white;
+  }
+  .shell:has(.register) aside,
+  .shell:has(.register) header,
+  .shell:has(.register) .body > :not(.register),
+  .register :is(.tools, button, details, [role="status"]) {
+    display: none !important;
+  }
+  .shell:has(.register) .body {
+    padding: 0;
+    margin: 0;
+  }
+  .register .card {
+    break-inside: avoid;
+    padding: 10px;
+    margin: 8px 0;
+    box-shadow: none;
+  }
+}

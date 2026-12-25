@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.security.Principal;
 import java.util.*;
+import java.math.BigDecimal;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -66,12 +67,14 @@ public class BookingController {
             left join quotations q on q.enquiry_id=e.id and q.accepted_at is not null
             order by b.starts desc,b.id
             """),"tasks",db.queryForList("select id,booking_id,title,assignee,done from booking_tasks order by title"),
-            "items",db.queryForList("select id,name,quantity from stock_items order by name"),
+            "items",db.queryForList("select id,name,quantity,category,unit,minimum,unit_cost from stock_items order by name"),
             "stock",db.queryForList("""
                 select s.booking_id,s.item_id,i.name,s.quantity,s.issued_at,s.settled_at,s.released_at,
                        s.returned,s.damaged,s.missing,s.consumed
                 from booking_stock s join stock_items i on i.id=s.item_id order by i.name
                 """),
+            "suppliers",db.queryForList("select id,name,contact from stock_suppliers order by name"),
+            "recoveries",db.queryForList("select booking_id,item_id,kind,quantity,recorded_at from stock_recoveries order by recorded_at desc"),
             "history",db.queryForList("select booking_id,stage,changed_at from booking_history order by changed_at"));
     }
 
@@ -116,20 +119,60 @@ public class BookingController {
         db.update("insert into stock_items(name,quantity) values (?,?)",item.name().strip(),item.quantity());
     }
 
-    record Delivery(@NotBlank @Size(max=100) String reference, @Min(1) @Max(1000000) int quantity) {}
+    record Details(@NotBlank @Size(max=60) String category, @NotBlank @Size(max=24) String unit,
+                   @Min(0) @Max(1000000) int minimum, @PositiveOrZero @Digits(integer=10,fraction=2) BigDecimal cost) {}
+    record Supplier(@NotBlank @Size(max=100) String name, @Size(max=120) String contact) {}
+    record Recovery(@NotNull @Pattern(regexp="damaged|missing") String kind,
+                    @Min(1) @Max(1000000) int quantity, @Min(0) @Max(1000000) int previous) {}
+
+    @PostMapping("/items/{item}/details")
+    public void details(Principal principal, @PathVariable UUID item, @Valid @RequestBody Details d) {
+        authorize(principal);
+        require(db.update("update stock_items set category=?,unit=?,minimum=?,unit_cost=? where id=?",
+                d.category().strip(),d.unit().strip(),d.minimum(),d.cost(),item)==1);
+    }
+
+    @PostMapping("/suppliers")
+    public void supplier(Principal principal, @Valid @RequestBody Supplier s) {
+        authorize(principal);
+        db.update("insert into stock_suppliers(name,contact) values (?,?)",s.name().strip(),s.contact());
+    }
+
+    @PostMapping("/{booking}/stock/{item}/recover")
+    public void recover(Principal principal, @PathVariable UUID booking, @PathVariable UUID item,
+                        @Valid @RequestBody Recovery r) {
+        authorize(principal);
+        lockItem(item);
+        require(db.update("""
+            insert into stock_recoveries(booking_id,item_id,kind,quantity,previous)
+            select booking_id,item_id,?,?,? from booking_stock
+            where booking_id=? and item_id=? and settled_at is not null
+              and case when ?='damaged' then damaged else missing end >= ?
+              and (select coalesce(sum(quantity),0) from stock_recoveries
+                   where booking_id=? and item_id=? and kind=?)=?
+            """,r.kind(),r.quantity(),r.previous(),booking,item,r.kind(),r.quantity()+r.previous(),
+                booking,item,r.kind(),r.previous())==1);
+        require(db.update("update stock_items set quantity=quantity+? where id=? and quantity<=?",
+                r.quantity(),item,Integer.MAX_VALUE-r.quantity())==1);
+    }
+
+    record Delivery(@NotBlank @Size(max=100) String reference, @Min(1) @Max(1000000) int quantity,
+                    UUID supplier, @PositiveOrZero @Digits(integer=10,fraction=2) BigDecimal purchaseCost) {}
 
     @GetMapping("/receipts")
     public List<Map<String,Object>> receipts(Principal principal) {
         authorize(principal);
-        return db.queryForList("select item_id,reference,quantity,received_at from stock_receipts order by received_at desc");
+        return db.queryForList("select item_id,reference,quantity,received_at,supplier_id,purchase_cost from stock_receipts order by received_at desc");
     }
 
     @PostMapping("/items/{item}/receive")
     public void receive(Principal principal, @PathVariable UUID item, @Valid @RequestBody Delivery delivery) {
         authorize(principal);
         lockItem(item);
-        db.update("insert into stock_receipts(item_id,reference,quantity) values (?,?,?)",
-                item,delivery.reference().strip(),delivery.quantity());
+        if (delivery.supplier()!=null)
+            require(!db.queryForList("select id from stock_suppliers where id=?", delivery.supplier()).isEmpty());
+        db.update("insert into stock_receipts(item_id,reference,quantity,supplier_id,purchase_cost) values (?,?,?,?,?)",
+                item,delivery.reference().strip(),delivery.quantity(),delivery.supplier(),delivery.purchaseCost());
         require(db.update("update stock_items set quantity=quantity+? where id=? and quantity<=?",
                 delivery.quantity(),item,Integer.MAX_VALUE-delivery.quantity())==1);
     }

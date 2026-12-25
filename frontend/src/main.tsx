@@ -370,6 +370,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
           )}
           {page === 5 && (
             <Inventory
+              business={owner.name}
               view={(id) => {
                 nav(4);
                 setBookingId(id);

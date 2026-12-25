@@ -368,7 +368,15 @@ for (const width of [1366, 390]) {
       title: string;
       assignee: string;
     }[] = [];
-    const chair = { name: "Chair", id: "c", quantity: 12 };
+    const chair = {
+      name: "Chair",
+      id: "c",
+      quantity: 12,
+      category: "Furniture",
+      unit: "piece",
+      minimum: 15,
+      unit_cost: 250,
+    };
     await page.route("**/api/bookings**", (route) => {
       if (route.request().url().endsWith("/receipts"))
         return route.fulfill({ json: [] });
@@ -446,10 +454,17 @@ for (const width of [1366, 390]) {
       page.getByText("Available for entire period 5", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText("On hand 12")).toBeVisible();
+    await expect(page.getByText("Low stock", { exact: true })).toBeVisible();
+    await expect(page.getByText("₹3,000.00", { exact: true })).toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(page.getByText("On hand 12")).toBeVisible();
+    await expect(page.getByText("Receive stock", { exact: true })).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
     await page.getByLabel("Delivery reference").fill("INV-42");
     await page.getByLabel("Units received").fill("5");
     await page.getByText("Receive stock", { exact: true }).click();
     await expect(page.getByText("On hand 17")).toBeVisible();
+    await expect(page.getByText("Low stock", { exact: true })).toBeHidden();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);

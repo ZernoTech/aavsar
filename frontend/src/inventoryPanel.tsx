@@ -6,10 +6,37 @@ type Receipt = {
   reference: string;
   quantity: number;
   received_at: string;
+  supplier_id: string | null;
+  purchase_cost: number | null;
 };
-export function Inventory({ view }: { view: (id: string) => void }) {
-  const [data, set] = useState<Data>();
+type Register = Omit<Data, "items"> & {
+  items: (Data["items"][number] & {
+    category: string;
+    unit: string;
+    minimum: number;
+    unit_cost: number | null;
+  })[];
+  suppliers: { id: string; name: string; contact: string }[];
+  recoveries: {
+    booking_id: string;
+    item_id: string;
+    kind: string;
+    quantity: number;
+    recorded_at: string;
+  }[];
+};
+const money = (value: number) =>
+  value.toLocaleString("en-IN", { style: "currency", currency: "INR" });
+export function Inventory({
+  view,
+  business,
+}: {
+  business: string;
+  view: (id: string) => void;
+}) {
+  const [data, set] = useState<Register>();
   const [deliveries, receive] = useState<Receipt[]>([]);
+  const [low, showLow] = useState(false);
   const [query, search] = useState("");
   const [msg, say] = useState("");
   const [busy, wait] = useState(false);
@@ -33,38 +60,79 @@ export function Inventory({ view }: { view: (id: string) => void }) {
     );
   }
   useEffect(refresh, []);
-  async function save(e: FormEvent<HTMLFormElement>, id?: string) {
+  async function save(
+    e: FormEvent<HTMLFormElement>,
+    id?: string,
+    action = "receive",
+  ) {
     e.preventDefault();
     const form = e.currentTarget;
     const fields = new FormData(form);
-    const quantity = Number(fields.get("quantity"));
+    const payload: Record<string, unknown> = Object.fromEntries(fields);
+    for (const key of [
+      "quantity",
+      "previous",
+      "minimum",
+      "cost",
+      "purchaseCost",
+    ]) {
+      if (fields.has(key))
+        payload[key] = fields.get(key) === "" ? null : Number(fields.get(key));
+    }
+    if (payload.supplier === "") payload.supplier = null;
+    if (
+      action === "recover" &&
+      !window.confirm(
+        "Restore these units to usable stock? Only confirm after checking their condition.",
+      )
+    )
+      return;
     wait(true);
     try {
       const { token } = await (await fetch("/api/auth/csrf")).json();
       const r = await fetch(
-        "/api/bookings/items" + (id ? "/" + id + "/receive" : ""),
+        "/api/bookings/" +
+          (action === "supplier"
+            ? "suppliers"
+            : action === "recover"
+              ? id + "/recover"
+              : "items" + (id ? "/" + id + "/" + action : "")),
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "X-CSRF-TOKEN": token,
           },
-          body: JSON.stringify({ ...Object.fromEntries(fields), quantity }),
+          body: JSON.stringify(payload),
         },
       );
       if (!r.ok) {
         say(
           r.status === 409
-            ? id
-              ? "Check for a duplicate delivery reference or stale item."
-              : "That item already exists. Use Receive stock instead."
+            ? action === "supplier"
+              ? "Supplier already exists."
+              : action === "recover"
+                ? "Outstanding quantity changed. Refresh before retrying."
+                : id
+                  ? "Check for a duplicate delivery reference or stale item."
+                  : "That item already exists. Use Receive stock instead."
             : "Check the fields and your sign-in.",
         );
         return;
       }
       form.reset();
       search("");
-      say(id ? "Stock received." : "Item added.");
+      say(
+        action === "supplier"
+          ? "Supplier saved."
+          : action === "details"
+            ? "Item settings saved."
+            : action === "recover"
+              ? "Units restored."
+              : id
+                ? "Stock received."
+                : "Item added.",
+      );
       await load();
     } catch {
       say("Refresh and check the stock history before retrying.");
@@ -72,15 +140,26 @@ export function Inventory({ view }: { view: (id: string) => void }) {
       wait(false);
     }
   }
-  const items = data?.items.filter((i) =>
-    i.name.toLowerCase().includes(query.trim().toLowerCase()),
+  const items = data?.items.filter(
+    (i) =>
+      (!low || i.quantity <= (i.minimum ?? 0)) &&
+      [i.name, i.category, i.unit]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   );
   const events = new Map(data?.bookings.map((b) => [b.id, b]));
   const range = start && end && end > start;
   return (
-    <section className="contacts bookings">
+    <section className="contacts bookings register">
       <div className="row">
         <h2>Stock register</h2>
+        <button
+          disabled={!items?.length || busy}
+          onClick={() => window.print()}
+        >
+          Print report
+        </button>
         <button disabled={busy} onClick={refresh}>
           Refresh
         </button>
@@ -89,6 +168,67 @@ export function Inventory({ view }: { view: (id: string) => void }) {
         On hand excludes issued equipment. Check a date range to see capacity
         after reservations. All times are IST.
       </p>
+      {data && (
+        <>
+          <div className="card stockSummary">
+            <small>
+              {business} ·{" "}
+              {new Date().toLocaleDateString("en-IN", {
+                timeZone: "Asia/Kolkata",
+              })}{" "}
+              · {items?.length} items shown
+            </small>
+            <h2>
+              {money(
+                (items ?? []).reduce(
+                  (n, i) => n + i.quantity * (i.unit_cost ?? 0),
+                  0,
+                ),
+              )}
+            </h2>
+            <p>
+              Estimated usable stock value ·{" "}
+              {items?.filter((i) => i.unit_cost == null).length} unpriced items
+              excluded
+            </p>
+            <button aria-pressed={low} onClick={() => showLow(!low)}>
+              {low
+                ? "Show all items"
+                : "Low stock (" +
+                  data.items.filter((i) => i.quantity <= (i.minimum ?? 0))
+                    .length +
+                  ")"}
+            </button>
+            {range && (
+              <p>
+                {start.replace("T", " ")} – {end.replace("T", " ")} IST
+              </p>
+            )}
+          </div>
+          <details className="card">
+            <summary>Suppliers ({data.suppliers?.length ?? 0})</summary>
+            {data.suppliers?.map((s) => (
+              <p key={s.id}>
+                {s.name} · {s.contact}
+              </p>
+            ))}
+            <form
+              className="tools"
+              onSubmit={(e) => save(e, undefined, "supplier")}
+            >
+              <label>
+                Supplier name
+                <input name="name" required maxLength={100} />
+              </label>
+              <label>
+                Contact details
+                <input name="contact" maxLength={120} />
+              </label>
+              <button disabled={busy}>Add supplier</button>
+            </form>
+          </details>
+        </>
+      )}
       <div role="status">{msg}</div>
       <form className="card tools" onSubmit={(e) => save(e)}>
         <label>
@@ -169,6 +309,9 @@ export function Inventory({ view }: { view: (id: string) => void }) {
           <article key={i.id} className="card record">
             <div className="row">
               <h2>{i.name}</h2>
+              {i.quantity <= i.minimum && (
+                <strong className="lowStock">Low stock</strong>
+              )}
               <strong>On hand {i.quantity - issued}</strong>
             </div>
             <p>
@@ -182,7 +325,87 @@ export function Inventory({ view }: { view: (id: string) => void }) {
                   : "Available for entire period " + (i.quantity - peak)}
               </strong>
             )}
+            <p>
+              {i.category} · {i.unit} · Minimum {i.minimum} ·{" "}
+              {i.unit_cost == null
+                ? "Unpriced"
+                : money(i.unit_cost) +
+                  " each · " +
+                  money(i.quantity * i.unit_cost) +
+                  " total"}
+            </p>
+            <details>
+              <summary>Item settings</summary>
+              <form
+                key={JSON.stringify(i)}
+                className="tools"
+                onSubmit={(e) => save(e, i.id, "details")}
+              >
+                <label>
+                  Category
+                  <input
+                    required
+                    name="category"
+                    maxLength={60}
+                    defaultValue={i.category}
+                  />
+                </label>
+                <label>
+                  Unit label
+                  <input
+                    required
+                    name="unit"
+                    maxLength={24}
+                    defaultValue={i.unit}
+                  />
+                </label>
+                <label>
+                  Low stock at
+                  <input
+                    required
+                    type="number"
+                    name="minimum"
+                    min={0}
+                    max={1000000}
+                    defaultValue={i.minimum}
+                  />
+                </label>
+                <label>
+                  Estimated unit cost (₹)
+                  <input
+                    type="number"
+                    name="cost"
+                    min={0}
+                    max="9999999999.99"
+                    step=".01"
+                    defaultValue={i.unit_cost ?? ""}
+                  />
+                </label>
+                <button disabled={busy}>Save settings</button>
+              </form>
+            </details>
             <form className="tools" onSubmit={(e) => save(e, i.id)}>
+              <label>
+                Supplier
+                <select name="supplier">
+                  <option value="">Unspecified</option>
+                  {data?.suppliers?.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Purchase price per unit (₹)
+                <input
+                  type="number"
+                  name="purchaseCost"
+                  min={0}
+                  max="9999999999.99"
+                  step=".01"
+                />
+              </label>
               <label>
                 Delivery reference
                 <input name="reference" required maxLength={100} />
@@ -199,6 +422,81 @@ export function Inventory({ view }: { view: (id: string) => void }) {
               </label>
               <button disabled={busy}>Receive stock</button>
             </form>
+            {rows
+              .filter((s) => s.settled_at && (s.damaged || s.missing))
+              .map((s) => (
+                <div className="allocation" key={s.booking_id}>
+                  <strong>
+                    {events.get(s.booking_id)?.event_name} · #
+                    {s.booking_id.slice(0, 8)}
+                  </strong>
+                  {(["damaged", "missing"] as const).map((kind) => {
+                    const logs =
+                      data?.recoveries?.filter(
+                        (r) =>
+                          r.item_id === i.id &&
+                          r.booking_id === s.booking_id &&
+                          r.kind === kind,
+                      ) ?? [];
+                    const previous = logs.reduce((n, r) => n + r.quantity, 0);
+                    const left = s[kind] - previous;
+                    if (!s[kind]) return null;
+                    return (
+                      <div key={kind}>
+                        <p>
+                          {kind === "damaged"
+                            ? "Awaiting repair"
+                            : "Still missing"}{" "}
+                          {left} · Restored {previous}
+                        </p>
+                        {logs.map((r) => (
+                          <small key={r.recorded_at}>
+                            +{r.quantity} ·{" "}
+                            {new Date(r.recorded_at).toLocaleString("en-IN", {
+                              timeZone: "Asia/Kolkata",
+                            })}{" "}
+                            IST{" "}
+                          </small>
+                        ))}
+                        {left > 0 && (
+                          <form
+                            className="tools"
+                            onSubmit={(e) =>
+                              save(
+                                e,
+                                s.booking_id + "/stock/" + i.id,
+                                "recover",
+                              )
+                            }
+                          >
+                            <input type="hidden" name="kind" value={kind} />
+                            <input
+                              type="hidden"
+                              name="previous"
+                              value={previous}
+                            />
+                            <label>
+                              Units restored
+                              <input
+                                required
+                                type="number"
+                                name="quantity"
+                                min={1}
+                                max={left}
+                              />
+                            </label>
+                            <button disabled={busy}>
+                              {kind === "damaged"
+                                ? "Record repair"
+                                : "Record recovery"}
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
             <details open={active.length > 0}>
               <summary>Booking activity ({rows.length})</summary>
               {rows.map((s) => {
@@ -237,7 +535,16 @@ export function Inventory({ view }: { view: (id: string) => void }) {
                 .filter((d) => d.item_id === i.id)
                 .map((d) => (
                   <p key={d.reference}>
-                    {d.reference} · +{d.quantity} ·{" "}
+                    {d.reference} ·{" "}
+                    {data?.suppliers?.find((s) => s.id === d.supplier_id)
+                      ?.name ?? "Unspecified"}{" "}
+                    · +{d.quantity}{" "}
+                    {d.purchase_cost != null &&
+                      "× " +
+                        money(d.purchase_cost) +
+                        " = " +
+                        money(d.purchase_cost * d.quantity)}{" "}
+                    ·{" "}
                     {new Date(d.received_at).toLocaleString("en-IN", {
                       timeZone: "Asia/Kolkata",
                     })}{" "}

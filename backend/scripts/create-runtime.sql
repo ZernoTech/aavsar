@@ -18,6 +18,10 @@ GRANT SELECT, INSERT(booking_id,stage) ON booking_history TO aavsar_runtime;
 GRANT SELECT, INSERT(booking_id,title,assignee), UPDATE(done) ON booking_tasks TO aavsar_runtime;
 GRANT SELECT, INSERT(name,quantity) ON stock_items TO aavsar_runtime;
 GRANT SELECT, INSERT(item_id,reference,quantity) ON stock_receipts TO aavsar_runtime;
+GRANT UPDATE(category,unit,minimum,unit_cost) ON stock_items TO aavsar_runtime;
+GRANT SELECT, INSERT(name,contact) ON stock_suppliers TO aavsar_runtime;
+GRANT INSERT(supplier_id,purchase_cost) ON stock_receipts TO aavsar_runtime;
+GRANT SELECT, INSERT(booking_id,item_id,kind,quantity,previous) ON stock_recoveries TO aavsar_runtime;
 GRANT UPDATE(quantity) ON stock_items TO aavsar_runtime;
 GRANT SELECT, INSERT(booking_id,item_id,quantity), UPDATE(quantity,issued_at,returned,damaged,missing,consumed,settled_at,released_at) ON booking_stock TO aavsar_runtime;
 GRANT SELECT, INSERT(quote_id,request_id,sequence_no,received_on,method,reference,amount,balance_after)

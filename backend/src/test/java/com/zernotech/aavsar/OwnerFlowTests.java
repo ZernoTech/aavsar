@@ -328,6 +328,27 @@ class OwnerFlowTests {
         api("POST",receiptPath,delivery.replace(":5",":0"),400);
         assertEquals(1,json.readTree(api("GET","/bookings/receipts",null,200)).size());
         assertEquals(22,json.readTree(api("GET","/bookings",null,200)).get("items").get(0).get("quantity").asInt());
+        api("POST","/bookings/items/"+item+"/details","""
+            {"category":"Furniture","unit":"piece","minimum":25,"cost":640.50}
+            """,200);
+        api("POST","/bookings/suppliers","{\"name\":\"Acme\",\"contact\":\"Store\"}",200);
+        var register=json.readTree(api("GET","/bookings",null,200));
+        assertEquals("Furniture",register.get("items").get(0).get("category").asString());
+        assertEquals(1,register.get("suppliers").size());
+        String supplier=register.get("suppliers").get(0).get("id").asString();
+        String invoice="""
+            {"reference":"42B","quantity":2,"supplier":"%s","purchaseCost":450.25}
+            """;
+        api("POST",receiptPath,invoice.formatted(UUID.randomUUID()),409);
+        api("POST",receiptPath,invoice.formatted(supplier),200);
+        String repair="{\"kind\":\"damaged\",\"quantity\":1,\"previous\":0}";
+        api("POST",stock+"/recover",repair.replace("damaged","consumed"),400);
+        api("POST",stock+"/recover",repair,200);
+        api("POST",stock+"/recover",repair,409);
+        api("POST",stock+"/recover",repair.replace("damaged","missing"),200);
+        register=json.readTree(api("GET","/bookings",null,200));
+        assertEquals(26,register.get("items").get(0).get("quantity").asInt());
+        assertEquals(2,register.get("recoveries").size());
     }
 
     String payment(String q,int previous,int amount) {
