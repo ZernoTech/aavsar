@@ -784,3 +784,122 @@ dd {
     font-size: 14px;
   }
 }
+
+.calendar .row {
+  flex-wrap: wrap;
+}
+.calendar .bar {
+  margin-bottom: 18px;
+}
+.calendar .bar button {
+  min-height: 40px;
+}
+.calendar .month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  margin: 20px 0;
+}
+.month small {
+  justify-content: center;
+  letter-spacing: 0;
+  color: #697a72;
+}
+.month button {
+  min-width: 0;
+  min-height: 76px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  align-items: start;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+}
+.month button.marked {
+  background: #fff4dc;
+  color: #834906;
+}
+.month button[aria-pressed="true"] {
+  color: white;
+  background: var(--forest);
+}
+.month button span {
+  font-size: 12px;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.calendar .entryCard {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+  overflow-wrap: anywhere;
+}
+.calendar .entryCard button {
+  color: #984411;
+}
+.calendar .ok {
+  background: #e0f2ea;
+  color: var(--forest);
+}
+.calendar .facilities {
+  display: flex;
+  flex-direction: column;
+}
+.calendar .single {
+  max-width: 730px;
+}
+.calendar .calendarKey {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.calendarKey:before {
+  content: "";
+  width: 13px;
+  height: 13px;
+  background: #fff4dc;
+  border: 1px solid #deb46f;
+  border-radius: 4px;
+}
+@media (max-width: 880px) {
+  aside nav {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  aside nav button {
+    grid-column: span 2;
+  }
+  aside nav button:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+}
+@media (max-width: 600px) {
+  .month button {
+    min-height: 52px;
+    padding: 5px;
+    align-items: center;
+  }
+  .calendar .month {
+    gap: 3px;
+  }
+  .month button span {
+    font-size: 0;
+  }
+  .month button span:after {
+    content: "•";
+    font-size: 14px;
+  }
+  .calendar .card {
+    padding: 14px;
+  }
+  .calendar .bar h2 {
+    font-size: 21px;
+  }
+  .calendar .row {
+    gap: 7px;
+  }
+  aside nav button {
+    font-size: 11px;
+    padding: 9px 0;
+  }
+}

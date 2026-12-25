@@ -149,7 +149,7 @@ class OwnerFlowTests {
             assertEquals(1, json.readTree(venues("GET", base + "/pricing", null, 200)).get("packages").size());
             venues("PUT", hall, lawn.replace("[\"PARKING\",\"STAGE\"]","[]"), 204);
             assertTrue(json.readTree(venues("GET", "", null, 200)).get("halls").get(0).get("facilities").isEmpty());
-            venues("POST", venue + "/halls", lawn.replace("Garden","Second"), 201);
+            String otherSpace = json.readTree(venues("POST", venue + "/halls", lawn.replace("Garden","Second"), 201)).get("id").asString();
             String contact = """
                     {"name":"Sample Owner","phone":"12345 67890","email":""}
                     """;
@@ -174,11 +174,43 @@ class OwnerFlowTests {
             assertEquals(1,savedContacts.get("spaces").size());
             assertTrue(savedContacts.get("enquiries").get(0).get("follow_up").isNull());
             assertEquals("2027-04-13",savedContacts.get("enquiries").get(0).get("end_date").asString());
+            calendar(enquiry,spaceId,otherSpace);
             otherCustomer = customer;
             previousVenue = venue;
             previousHall = hall;
             call("logout", "", 204);
             call("me", null, 401);
         }
+    }
+
+    void calendar(String enquiry,String space,String other) throws Exception {
+        String first = json.readTree(api("POST","/contacts/enquiries",enquiry,201)).get("id").asString();
+        String second = json.readTree(api("POST","/contacts/enquiries",enquiry,201)).get("id").asString();
+        String period = """
+                {"start":"2027-04-12T09:00","end":"2027-04-14T01:00","spaces":["%s"]}
+                """.formatted(space);
+        String check = "/calendar/check";
+        String confirm = "/calendar/confirm/";
+        api("POST",check,period.replace("04-14","04-11"),400);
+        assertTrue(json.readTree(api("POST",check,period,200)).isEmpty());
+        String token=json.readTree(call("csrf",null,200).body()).get("token").asString();
+        var attempts=java.util.stream.Stream.of(first,second).map(id->client.sendAsync(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api"+confirm+id))
+                    .header("X-CSRF-TOKEN",token).header("Content-Type","application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(period)).build(),HttpResponse.BodyHandlers.ofString())).toList();
+        var results=attempts.stream().map(f->f.join().statusCode()).sorted().toList();
+        assertEquals(java.util.List.of(201,409),results);
+        String remaining=attempts.getFirst().join().statusCode()==201?second:first;
+        String both=period.replace(space,other+"\",\""+space);
+        api("POST",confirm+remaining,both,409);
+        assertTrue(json.readTree(api("POST",check,period.replace(space,other),200)).isEmpty());
+        var conflict=json.readTree(api("POST",check,period.replace("04-12","04-13"),200));
+        assertEquals(1,conflict.size());
+        String id=conflict.get(0).get("id").asString();
+        String next=period.replace("04-14T01:00","04-14T07:00").replace("04-12T09:00","04-14T01:00");
+        assertTrue(json.readTree(api("POST",check,next,200)).isEmpty());
+        api("POST","/calendar/"+id+"/cancel","{}",204);
+        api("POST",confirm+remaining,both,201);
+        assertEquals(2,json.readTree(api("GET","/calendar?start=2027-04-13T00:00&end=2027-04-14T00:00",null,200)).size());
     }
 }

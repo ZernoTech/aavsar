@@ -7,6 +7,29 @@ for (const width of [1366, 390]) {
   test("owner journey at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     let logged = false;
+    let booked = false;
+    const slot = {
+      id: "r",
+      enquiry_id: "e",
+      customer: "Sample Customer",
+      event_name: "Wedding",
+      guests: 250,
+      hall_id: "2",
+      starts: "2027-04-12T00:00",
+      ends: "2027-04-14T00:00",
+    };
+    await page.route("**/api/calendar**", (route) => {
+      const url = route.request().url();
+      if (url.includes("/confirm/")) {
+        booked = true;
+        return route.fulfill({ status: 201, json: { id: "r" } });
+      }
+      if (url.includes("/cancel")) {
+        booked = false;
+        return route.fulfill({ status: 204 });
+      }
+      return route.fulfill({ json: booked ? [slot] : [] });
+    });
     const contacts = {
       customers: [] as object[],
       enquiries: [] as object[],
@@ -188,6 +211,30 @@ for (const width of [1366, 390]) {
     await page.getByRole("button", { name: /Follow-ups/ }).click();
     await expect(page.getByText("Wedding")).toBeVisible();
     await expect(page.getByText(/Rose Room/)).toBeVisible();
+    await page.getByText("Check availability").click();
+    await expect(page.getByLabel("End date and time")).toHaveValue(
+      "2027-04-14T00:00",
+    );
+    await page.getByText("Check availability").click();
+    await page.getByText("Confirm booking").click();
+    await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /13 Apr 2027, 1 booking/ }).click();
+    await expect(page.getByText("Wedding", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /14 Apr 2027, 0 bookings/ }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page.screenshot({
+      path: "node_modules/calendar-" + width + ".png",
+      fullPage: true,
+    });
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByText("Cancel booking").click();
+    await expect(page.getByText(/No confirmed bookings/)).toBeVisible();
+    await page.getByRole("navigation").getByText("Customers").click();
+    await page.getByRole("button", { name: /Follow-ups/ }).click();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);

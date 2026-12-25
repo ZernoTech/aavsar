@@ -34,7 +34,13 @@ const pretty = (date: string) =>
 const today = () =>
   new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
 
-export function Contacts({ inventory }: { inventory?: Inventory }) {
+export function Contacts({
+  inventory,
+  schedule,
+}: {
+  inventory?: Inventory;
+  schedule: (id: string) => void;
+}) {
   const [data, set] = useState<Data>();
   const [edit, open] = useState<Editor>();
   const [tab, select] = useState("Customers");
@@ -383,8 +389,11 @@ export function Contacts({ inventory }: { inventory?: Inventory }) {
                 onChange={(e) => choose(e.target.value)}
               >
                 <option value="">All statuses</option>
-                {statuses
-                  .filter((s) => tab === "Enquiries" || s !== "Closed")
+                {[...statuses, "Booked"]
+                  .filter(
+                    (s) =>
+                      tab === "Enquiries" || !["Closed", "Booked"].includes(s),
+                  )
                   .map((s) => (
                     <option key={s}>{s}</option>
                   ))}
@@ -479,17 +488,24 @@ export function Contacts({ inventory }: { inventory?: Inventory }) {
                     ) : (
                       <span />
                     )}
-                    <button
-                      onClick={() =>
-                        show({
-                          type: "enquiries",
-                          customerId: e.customer_id,
-                          item: e,
-                        })
-                      }
-                    >
-                      Edit enquiry
-                    </button>
+                    {e.status !== "Closed" && e.status !== "Booked" && (
+                      <button onClick={() => schedule(e.id)}>
+                        Check availability
+                      </button>
+                    )}
+                    {e.status !== "Booked" && (
+                      <button
+                        onClick={() =>
+                          show({
+                            type: "enquiries",
+                            customerId: e.customer_id,
+                            item: e,
+                          })
+                        }
+                      >
+                        Edit enquiry
+                      </button>
+                    )}
                   </div>
                 </section>
               ))}

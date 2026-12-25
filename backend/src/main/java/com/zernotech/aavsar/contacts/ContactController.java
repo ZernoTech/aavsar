@@ -61,7 +61,9 @@ public class ContactController {
         authorize(principal);
         return Map.of("customers", db.queryForList("select id,name,phone,email from customers order by lower(name),id"),
                 "enquiries", db.queryForList("""
-                    select id,customer_id,event_name,start_date::text,end_date::text,guests,source,status,
+                    select id,customer_id,event_name,start_date::text,end_date::text,guests,source,
+                           case when exists(select from bookings b where b.enquiry_id=enquiries.id and b.cancelled_at is null)
+                                then 'Booked' else status end as status,
                            follow_up::text,notes from enquiries order by follow_up nulls last,created_at desc
                     """),
                 "spaces", db.queryForList("select enquiry_id,hall_id from enquiry_spaces"));
@@ -111,7 +113,8 @@ public class ContactController {
         } else {
             require(db.update("""
                     update enquiries set event_name=?,start_date=?,end_date=?,guests=?,source=?,status=?,follow_up=?,notes=?
-                    where id=? and customer_id=?
+                    where id=? and customer_id=? and not exists
+                    (select from bookings b where b.enquiry_id=enquiries.id and b.cancelled_at is null)
                     """, e.event().strip(),e.start(),e.end(),e.guests(),e.source(),e.status(),follow,e.notes(),id,e.customerId()));
         }
         // Keep previously selected archived spaces, but reject new links to them.

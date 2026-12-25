@@ -35,3 +35,12 @@ Existing halls start as Banquet hall. Use **Edit** to change the type, capacity 
 5. Open **Follow-ups** for outstanding calls ordered by date. The count includes overdue and due-today items using India time. Edit the enquiry to change the date, notes or status. Closing clears the follow-up and retains the enquiry. Follow-ups are a work list without automatic notifications.
 
 A matching phone number and case-insensitive name are treated as a duplicate within a business. Phone formatting characters are stripped. Use consistent country codes. Different people can share the same phone number. Current access is owner-only.
+
+## Calendar and availability
+
+1. Open **Calendar → Check availability** to check space options without a customer record. For a reservation, open **Customers → Enquiries → Check availability** on an open enquiry or select that enquiry in Calendar.
+2. Review the start and end in India local time. An enquiry for 12–13 April defaults to 12 April at 00:00 through 14 April at 00:00. Change the times for shorter or overnight events. The reservation spans every night in between. The exact end time can be used for another booking.
+3. Select one or more active spaces and choose **Check availability**. All selected spaces use the same interval. A conflict identifies the event and its actual times. Adjust the selection or dates and recheck. Checking alone never reserves a space.
+4. When all spaces are free, choose **Confirm booking**. The whole set is saved together or none is saved. The enquiry shows Booked and its follow-up is cleared. Pricing templates, payments and inventory allocations are separate from this confirmation.
+5. Use the month arrows, date input and space filter to inspect confirmed events. Use Refresh to see other sessions’ changes. Each booking counts once per day even with multiple spaces.
+6. **Cancel booking** releases every space on that booking after confirmation. The cancelled record stays in the database. The enquiry returns to its prior status. Re-enter a follow-up if needed. To change dates, check the alternative first. Cancellation and a new confirmation are separate actions.

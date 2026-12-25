@@ -1,3 +1,4 @@
+import { Calendar } from "./calendar";
 import { Venues, VenueSummary, useInventory } from "./venues";
 import { Contacts } from "./contacts";
 import { UsersRound } from "lucide-react";
@@ -193,13 +194,27 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
   );
 }
 
-const pages = ["Overview", "Venues & spaces", "Customers", "Account"];
-const icons = [LayoutDashboard, Building2, UsersRound, CircleUserRound];
+const pages = [
+  "Overview",
+  "Venues & spaces",
+  "Customers",
+  "Calendar",
+  "Account",
+];
+const icons = [
+  LayoutDashboard,
+  Building2,
+  UsersRound,
+  CalendarDays,
+  CircleUserRound,
+];
 function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
   const { data, error, reload } = useInventory();
   const [page, go] = useState(0);
   const [msg, say] = useState("");
+  const [initialLead, setLead] = useState("");
   function nav(i: number) {
+    setLead("");
     go(i);
     say("");
     window.scrollTo(0, 0);
@@ -252,7 +267,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
       <main className="content">
         <header>
           <h2>{pages[page]}</h2>
-          <button onClick={() => nav(3)} className="profile">
+          <button onClick={() => nav(4)} className="profile">
             <span>{initials}</span>Owner
           </button>
         </header>
@@ -316,7 +331,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                     <CalendarDays /> {days ? "Ends" : "Ended"}{" "}
                     {date(owner.trial_ends_at)}
                   </p>
-                  <button onClick={() => nav(3)}>
+                  <button onClick={() => nav(4)}>
                     View account <ArrowRight />
                   </button>
                 </section>
@@ -329,8 +344,19 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
             ) : (
               !error && <p>Loading venues…</p>
             ))}
-          {page === 2 && <Contacts inventory={data} />}
-          {page === 3 && (
+          {page === 2 && (
+            <Contacts
+              inventory={data}
+              schedule={(id) => {
+                nav(3);
+                setLead(id);
+              }}
+            />
+          )}
+          {page === 3 && data && (
+            <Calendar inventory={data} initial={initialLead} />
+          )}
+          {page === 4 && (
             <section className="card single">
               <small>BUSINESS ACCOUNT</small>
               <h2>{owner.name}</h2>
