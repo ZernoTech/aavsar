@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.security.Principal;
 import java.util.*;
+import java.time.LocalDate;
 import java.math.BigDecimal;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
@@ -22,7 +23,10 @@ public class BookingController {
     BookingController(JdbcTemplate db) { this.db = db; }
 
     record Step(@NotBlank String stage) {}
-    record Task(@NotBlank @Size(max=160) String title,@NotBlank @Size(max=100) String assignee) {}
+    record Task(@NotBlank @Size(max=160) String title,@NotNull UUID staffId, LocalDate dueOn) {}
+    record Staff(@NotBlank @Size(max=100) String name, @NotBlank @Size(max=80) String job,
+                 @NotNull @Size(max=24) String phone) {}
+    record Assignment(@NotNull UUID staffId, LocalDate dueOn) {}
     record Item(@NotBlank @Size(max=100) String name,@Min(1) @Max(1000000) int quantity) {}
     record Allocation(@NotNull UUID item,@Min(1) @Max(1000000) int quantity) {}
     record Returns(@Min(0) @Max(1000000) int returned,@Min(0) @Max(1000000) int damaged,
@@ -66,7 +70,13 @@ public class BookingController {
             from bookings b join enquiries e on e.id=b.enquiry_id join customers c on c.id=e.customer_id
             left join quotations q on q.enquiry_id=e.id and q.accepted_at is not null
             order by b.starts desc,b.id
-            """),"tasks",db.queryForList("select id,booking_id,title,assignee,done from booking_tasks order by title"),
+            """),"tasks",db.queryForList("""
+                select t.id,t.booking_id,t.title,t.staff_id,coalesce(s.name,t.assignee) as assignee,
+                       to_char(t.due_on,'YYYY-MM-DD') as due_on,t.done
+                from booking_tasks t left join venue_staff s on s.id=t.staff_id and s.tenant_id=t.tenant_id
+                order by t.due_on nulls last,t.title
+                """),
+            "staff",db.queryForList("select id,name,job,phone,active from venue_staff order by active desc,name,id"),
             "items",db.queryForList("select id,name,quantity,category,unit,minimum,unit_cost from stock_items order by name"),
             "stock",db.queryForList("""
                 select s.booking_id,s.item_id,i.name,s.quantity,s.issued_at,s.settled_at,s.released_at,
@@ -101,15 +111,63 @@ public class BookingController {
         db.update("insert into booking_history(booking_id,stage) values (?,?)",id,step.stage());
     }
 
+    @PostMapping("/staff")
+    public void createStaff(Principal principal, @Valid @RequestBody Staff member) {
+        authorize(principal);
+        db.update("insert into venue_staff(name,job,phone) values (?,?,?)",
+                member.name().strip(),member.job().strip(),member.phone().strip());
+    }
+
+    @PutMapping("/staff/{id}")
+    public void editStaff(Principal principal, @PathVariable UUID id, @Valid @RequestBody Staff member) {
+        authorize(principal);
+        require(db.update("update venue_staff set name=?,job=?,phone=? where id=?",
+                member.name().strip(),member.job().strip(),member.phone().strip(),id)==1);
+    }
+
+    @PutMapping("/staff/{id}/active")
+    public void status(Principal principal, @PathVariable UUID id, @RequestParam boolean active) {
+        authorize(principal);
+        require(!db.queryForList("select id from venue_staff where id=? for update",id).isEmpty());
+        if (!active) require(db.queryForList("""
+                select t.id from booking_tasks t join bookings b on b.id=t.booking_id
+                where t.staff_id=? and not t.done and b.stage in ('Confirmed','Preparing')
+                """,id).isEmpty());
+        db.update("update venue_staff set active=? where id=?",active,id);
+    }
+
+    private String activeName(UUID staff) {
+        var names=db.queryForList("select name from venue_staff where id=? and active for update",String.class,staff);
+        require(!names.isEmpty());
+        return names.getFirst();
+    }
+
+    @PutMapping("/{id}/tasks/{task}/assignment")
+    public void assign(Principal principal, @PathVariable UUID id, @PathVariable UUID task,
+                       @Valid @RequestBody Assignment assignment) {
+        lock(principal,id,"Confirmed","Preparing");
+        String name=activeName(assignment.staffId());
+        require(db.update("""
+                update booking_tasks set staff_id=?,assignee=?,due_on=?
+                where id=? and booking_id=? and not done
+                """,assignment.staffId(),name,assignment.dueOn(),task,id)==1);
+    }
+
     @PostMapping("/{id}/tasks")
     public void task(Principal principal,@PathVariable UUID id,@Valid @RequestBody Task task) {
         lock(principal,id,"Confirmed","Preparing");
-        db.update("insert into booking_tasks(booking_id,title,assignee) values (?,?,?)",id,task.title().strip(),task.assignee().strip());
+        String name=activeName(task.staffId());
+        db.update("insert into booking_tasks(booking_id,title,assignee,staff_id,due_on) values (?,?,?,?,?)",
+                id,task.title().strip(),name,task.staffId(),task.dueOn());
     }
 
     @PutMapping("/{id}/tasks/{task}")
     public void finish(Principal principal,@PathVariable UUID id,@PathVariable UUID task,@RequestParam boolean done) {
         lock(principal,id,"Confirmed","Preparing");
+        if (!done) {
+            var staff=db.queryForList("select staff_id from booking_tasks where id=? and booking_id=? and staff_id is not null",UUID.class,task,id);
+            if (!staff.isEmpty()) activeName(staff.getFirst());
+        }
         require(db.update("update booking_tasks set done=? where id=? and booking_id=?",done,task,id)==1);
     }
 

@@ -30,6 +30,8 @@ type Task = {
   booking_id: string;
   title: string;
   assignee: string;
+  staff_id: string | null;
+  due_on: string | null;
   done: boolean;
 };
 type Stock = {
@@ -45,7 +47,29 @@ type Stock = {
   missing: number;
   consumed: number;
 };
+export type Member = {
+  id: string;
+  name: string;
+  job: string;
+  phone: string;
+  active: boolean;
+};
+export function StaffOptions({ team }: { team: Member[] }) {
+  return (
+    <>
+      <option value="">Select staff</option>
+      {team
+        .filter((m) => m.active)
+        .map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.name} · {m.job} · #{m.id.slice(0, 6)}
+          </option>
+        ))}
+    </>
+  );
+}
 export type Data = {
+  staff: Member[];
   bookings: Booking[];
   tasks: Task[];
   items: { id: string; name: string; quantity: number }[];
@@ -89,7 +113,9 @@ function row(b: Booking) {
 export function Bookings({
   calendar,
   initialId,
+  staffPage,
 }: {
+  staffPage: () => void;
   initialId: string;
   calendar: () => void;
 }) {
@@ -163,6 +189,7 @@ export function Bookings({
     )) {
       values[field.name] = field.valueAsNumber;
     }
+    if (values.dueOn === "") delete values.dueOn;
     void write(path, values, f);
   }
   function navigate(key: string) {
@@ -375,7 +402,10 @@ export function Bookings({
         </button>
       </article>
       <article className="card record">
-        <h2>Preparation tasks</h2>
+        <div className="row">
+          <h2>Preparation tasks</h2>
+          <button onClick={staffPage}>Manage staff & assignments</button>
+        </div>
         {!tasks.length && <p>No tasks assigned.</p>}
         {tasks.map((t) => (
           <label key={t.id} className="task">
@@ -393,6 +423,7 @@ export function Bookings({
               }
             />
             {t.title} · {t.assignee}
+            {t.due_on && " · Due " + t.due_on}
           </label>
         ))}
         {index < 2 && (
@@ -404,14 +435,20 @@ export function Bookings({
               placeholder="Task description"
               maxLength={160}
             />
-            <input
-              required
-              aria-label="Assigned to"
-              name="assignee"
-              placeholder="Staff name"
-              maxLength={100}
-            />
-            <button disabled={busy}>Add task</button>
+            <select required aria-label="Assigned to" name="staffId">
+              <StaffOptions team={data?.staff ?? []} />
+            </select>
+            <label>
+              Due date (optional)
+              <input type="date" name="dueOn" />
+            </label>
+            {data?.staff?.some((m) => m.active) ? (
+              <button disabled={busy}>Add task</button>
+            ) : (
+              <button type="button" onClick={staffPage}>
+                Add staff first
+              </button>
+            )}
           </form>
         )}
       </article>

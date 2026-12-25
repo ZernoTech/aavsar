@@ -90,3 +90,11 @@ The register has no edit, correction, reversal or refund workflow yet. Avoid ent
 3. Add suppliers and contact details in Suppliers. Select one and enter the actual per-unit purchase price when receiving a delivery. Purchase prices remain separate from the estimated cost.
 4. Review damaged and missing counts below each item. After verifying the equipment is usable, record repairs or recovered units against the original event. This restores usable stock without altering the original return or reopening the booking. Consumed items cannot be recovered.
 5. Choose Print report to print or save the filtered stock register as PDF. Estimated value uses usable quantity times the current estimated unit cost. Unpriced records are counted separately. A date range affects availability only.
+
+## Staff and preparation
+
+1. Open Staff → Directory. Add a name, job title and optional phone. Use the short ID to distinguish people with similar names. These records do not grant sign-in access.
+2. In Bookings, open a confirmed or preparing booking. Under Preparation tasks, choose an active staff member, enter the work and optionally set a due date. Add one task per checklist item.
+3. In Staff → Task board, filter by person and status. Overdue means unfinished work due before today in India. Select Name only for tasks created before V14. Choose an active staff member and select Update assignment to link an open task. The event button opens the booking.
+4. Mark tasks complete after checking the work. Reopen a task in the booking before the event begins. Reactivate an inactive assignee first if necessary. Cancelled bookings retain their tasks outside the open queue.
+5. Use View tasks in the directory before deactivating a person. Complete or reassign open tasks first. Reactivation keeps the same staff ID and history.

@@ -377,6 +377,13 @@ for (const width of [1366, 390]) {
       minimum: 15,
       unit_cost: 250,
     };
+    const staff: {
+      id: string;
+      name: string;
+      job: string;
+      phone: string;
+      active: boolean;
+    }[] = [];
     await page.route("**/api/bookings**", (route) => {
       if (route.request().url().endsWith("/receipts"))
         return route.fulfill({ json: [] });
@@ -387,6 +394,7 @@ for (const width of [1366, 390]) {
         return route.fulfill({
           json: {
             bookings: [event],
+            staff,
             tasks,
             history: [],
             items: [chair],
@@ -394,22 +402,38 @@ for (const width of [1366, 390]) {
           },
         });
       if (req.url().endsWith("/stage")) event.stage = req.postDataJSON().stage;
+      if (req.url().endsWith("/staff"))
+        staff.push({ ...req.postDataJSON(), id: "a1", active: true });
       if (req.url().endsWith("/tasks"))
         tasks.push({
           ...req.postDataJSON(),
           id: "task",
+          staff_id: "a1",
+          assignee: "Anita",
+          due_on: req.postDataJSON().dueOn,
           booking_id: "r",
           done: false,
         });
       if (req.method() === "PUT") tasks[0].done = true;
       return route.fulfill({ status: 200 });
     });
+    await page.getByRole("navigation").getByText("Staff").click();
+    await page.getByLabel("Staff name").fill("Anita");
+    await page.getByLabel("Job title").fill("Coordinator");
+    await page.getByText("Add staff", { exact: true }).click();
+    await expect(page.getByText("Anita", { exact: true })).toBeVisible();
     await page.getByRole("navigation").getByText("Bookings").click();
     await page.getByText("View booking").click();
     await page.getByLabel("Task", { exact: true }).fill("Prepare stage");
-    await page.getByLabel("Assigned to").fill("Anita");
+    await page.getByLabel("Assigned to").selectOption("a1");
+    await page.getByLabel("Due date (optional)").fill("2027-04-14");
     await page.getByText("Add task").click();
     await expect(page.getByText(/Prepare stage/)).toBeVisible();
+    await page.getByText("Manage staff & assignments").click();
+    await expect(page.getByText("Deactivate", { exact: true })).toBeDisabled();
+    await page.getByText("Task board", { exact: true }).click();
+    await expect(page.getByText(/Anita · Due 2027-04-14/)).toBeVisible();
+    await page.getByRole("button", { name: /→/ }).last().click();
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByText("Start preparation").click();
     await expect(page.getByText("Start event")).toBeDisabled();

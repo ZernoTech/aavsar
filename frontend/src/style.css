@@ -1155,3 +1155,13 @@ dd {
     box-shadow: none;
   }
 }
+.staff .tools label {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.staff .tools input {
+  width: 100%;
+}
+.staff .card {
+  overflow-wrap: anywhere;
+}

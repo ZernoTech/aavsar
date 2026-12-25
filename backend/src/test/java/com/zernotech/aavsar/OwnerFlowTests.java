@@ -297,11 +297,32 @@ class OwnerFlowTests {
         assertEquals(2,json.readTree(api("GET","/calendar?start=2027-04-13T00:00&end=2027-04-14T00:00",null,200)).size());
         String path="/bookings/"+booked;
         api("POST",path+"/stage","{\"stage\":\"Closed\"}",409);
-        api("POST",path+"/tasks","{\"title\":\"Prepare stage\",\"assignee\":\"Manager\"}",200);
+        String directory="/bookings/staff";
+        String member="""
+            {"name":"Anita","job":"Manager","phone":""}
+            """;
+        api("POST",directory,member,200);
+        api("POST",directory,member.replace("Anita","Sana"),200);
+        var team=json.readTree(api("GET","/bookings",null,200)).get("staff");
+        assertEquals(2,team.size());
+        String firstStaff=team.get(0).get("id").asString();
+        String secondStaff=team.get(1).get("id").asString();
+        String assignment="""
+            {"title":"Prepare stage","staffId":"%s","dueOn":"2027-04-14"}
+            """;
+        api("POST",path+"/tasks",assignment.formatted(UUID.randomUUID()),409);
+        api("POST",path+"/tasks",assignment.formatted(firstStaff),200);
+        api("PUT",directory+"/"+firstStaff+"/active?active=false","{}",409);
         api("POST","/bookings/items","{\"name\":\"Chair\",\"quantity\":20}",200);
         var list=json.readTree(api("GET","/bookings",null,200));
         assertEquals(2,list.get("bookings").size());
         String task=list.get("tasks").get(0).get("id").asString();
+        assertEquals("2027-04-14",list.get("tasks").get(0).get("due_on").asString());
+        api("PUT",path+"/tasks/"+task+"/assignment","{\"staffId\":\""+secondStaff+"\"}",200);
+        api("PUT",directory+"/"+firstStaff+"/active?active=false","{}",200);
+        api("POST",path+"/tasks",assignment.formatted(firstStaff),409);
+        api("PUT",directory+"/"+secondStaff,member.replace("Anita","Sarah"),200);
+        assertEquals("Sarah",json.readTree(api("GET","/bookings",null,200)).get("tasks").get(0).get("assignee").asString());
         String item=list.get("items").get(0).get("id").asString();
         String stock=path+"/stock/"+item;
         api("POST",path+"/reserve","{\"item\":\""+item+"\",\"quantity\":21}",409);
