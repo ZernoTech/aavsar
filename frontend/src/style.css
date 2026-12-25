@@ -903,3 +903,127 @@ dd {
     padding: 9px 0;
   }
 }
+
+.quotes .row {
+  flex-wrap: wrap;
+}
+.quotes .toolbar {
+  margin: 16px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.quotes .toolbar button:not(.primary) {
+  padding: 10px;
+  border: 1px solid #ccd7d0;
+  border-radius: 8px;
+}
+.quotes .toolbar button[aria-pressed="true"] {
+  background: #e0ecdf;
+}
+.quotes .quoteSheet {
+  max-width: 920px;
+  margin: 18px auto;
+}
+.quotes .line {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+}
+.quotes .line p,
+.quotes .terms {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.quotes .line b {
+  font: 600 16px "DM Sans Variable";
+  letter-spacing: 0;
+}
+.quotes .quoteTotal {
+  padding: 18px;
+  background: #edf5ef;
+  border-radius: 12px;
+  margin: 12px 0;
+}
+.quotes .quoteTotal strong {
+  font-size: 20px;
+}
+.quotes select,
+.quotes textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  font: inherit;
+  background: white;
+  color: inherit;
+  border: 1px solid #ccd7d0;
+  border-radius: 9px;
+  margin-top: 8px;
+}
+.quotes .lineEditor {
+  border-bottom: 1px solid var(--line);
+  padding: 16px 0;
+}
+.quotes .amounts {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.quotes .amounts label {
+  min-width: 0;
+  margin: 8px 0;
+}
+.quotes .actions {
+  margin: 14px 0;
+}
+.quotes .quoteSheet h2 {
+  margin: 10px 0;
+}
+.quotes .quoteSheet .identity {
+  margin-bottom: 24px;
+}
+@media (max-width: 540px) {
+  .quotes .line {
+    grid-template-columns: 1fr;
+  }
+  .quotes .card {
+    padding: 17px;
+  }
+  .quotes .lineEditor select {
+    font-size: 14px;
+  }
+  .quotes .quoteTotal {
+    padding: 10px;
+  }
+}
+@media print {
+  body:has(.quoteSheet) {
+    background: white;
+    color: #15372f;
+  }
+  .shell:has(.quoteSheet) {
+    display: block;
+  }
+  .shell:has(.quoteSheet) aside,
+  .shell:has(.quoteSheet) header,
+  .shell:has(.quoteSheet) .body > :not(.quotes),
+  .quotes > :not(.quoteSheet) {
+    display: none !important;
+  }
+  .shell:has(.quoteSheet) .body,
+  .quotes .quoteSheet {
+    margin: 0;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+  }
+  .quotes .line,
+  .quotes .quoteTotal {
+    break-inside: avoid;
+  }
+  .quotes .line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

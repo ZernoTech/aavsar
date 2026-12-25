@@ -44,3 +44,14 @@ A matching phone number and case-insensitive name are treated as a duplicate wit
 4. When all spaces are free, choose **Confirm booking**. The whole set is saved together or none is saved. The enquiry shows Booked and its follow-up is cleared. Pricing templates, payments and inventory allocations are separate from this confirmation.
 5. Use the month arrows, date input and space filter to inspect confirmed events. Use Refresh to see other sessions’ changes. Each booking counts once per day even with multiple spaces.
 6. **Cancel booking** releases every space on that booking after confirmation. The cancelled record stays in the database. The enquiry returns to its prior status. Re-enter a follow-up if needed. To change dates, check the alternative first. Cancellation and a new confirmation are separate actions.
+
+## Quotations and negotiation
+
+1. Open Customers → Enquiries → Quotations on an open enquiry. Choose Create quotation. The customer and requested dates come from the enquiry.
+2. Choose a currency before selecting rates. Preferred spaces are starred. Choose a base rate or one full package per slot. Set the number of rentals manually, including for multi-day events. Add separate custom lines for décor, equipment and furniture. Quantities do not allocate stock.
+3. Leave Offered total empty to use the standard sum, or enter the complete customer price. Terms appear on the customer copy. Private notes stay in the owner view. Save the quotation to create revision 1.
+4. Choose Negotiate price on the newest revision to copy its original details and rates. Save the counteroffer as another revision. If the scope changes, use New itemised revision to rebuild the lines from the current catalogue. Check each revision before printing, especially after changing dates or customer details.
+5. Choose Print / Save PDF on the saved revision. Select the printer or Save as PDF in the browser. No email is sent.
+6. After offline agreement, select Mark agreed on the latest revision. This locks pricing for that enquiry. Acceptance does not collect an advance, reserve inventory or confirm any dates. Confirm availability separately through the calendar.
+
+Quote amounts are per currency with two decimal places. No automatic tax calculation, signature or payment receipt is included.

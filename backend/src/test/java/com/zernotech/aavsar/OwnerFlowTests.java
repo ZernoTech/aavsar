@@ -58,6 +58,7 @@ class OwnerFlowTests {
         String previousHall = null;
         api("GET","/contacts",null,401);
         String otherCustomer = null;
+        String previousQuote = null;
         String previousSlot = null;
         for (String source : new String[]{"SELF", "ADMIN"}) {
             String email = UUID.randomUUID() + "@example.test";
@@ -168,6 +169,9 @@ class OwnerFlowTests {
                 api("POST","/contacts/enquiries",enquiry.replace(spaceId,previousHall.substring(previousHall.lastIndexOf('/')+1)),404);
             }
             String lead = json.readTree(api("POST","/contacts/enquiries",enquiry,201)).get("id").asString();
+            if (previousQuote != null) api("GET",previousQuote,null,404);
+            previousQuote = "/quotes/" + lead;
+            quote(previousQuote, pack, packages, rental);
             api("PUT","/contacts/enquiries/"+lead,enquiry.replace("New","Closed"),204);
             var savedContacts = json.readTree(api("GET","/contacts",null,200));
             assertEquals(1,savedContacts.get("enquiries").size());
@@ -181,6 +185,37 @@ class OwnerFlowTests {
             call("logout", "", 204);
             call("me", null, 401);
         }
+    }
+
+    void quote(String path,String pack,String packages,String rental) throws Exception {
+        var catalogue=json.readTree(api("GET",path,null,200)).get("catalogue");
+        assertEquals(2,catalogue.size());
+        String offer = """
+            {"previous":0,"currency":"INR","items":[
+              {"product":"%s","description":%s,"rate":8800.75,"quantity":2},
+              {"description":"Chairs","rate":10.25,"quantity":100}],
+              "total":18000,"terms":"Two days","note":"First discussion"}
+            """.formatted(pack,catalogue.get(1).get("description"));
+        api("POST",path,offer.replace("8800.75","1"),409);
+        api("POST",path,offer.replace("INR","USD"),409);
+        api("POST",path,offer.replace("18000","-1"),400);
+        api("POST",path,offer,201);
+        api("POST",path,offer,409);
+        venues("PUT",packages+"/"+pack,rental,204);
+        String revised = """
+            {"previous":1,"currency":"INR","items":[],"total":17500,"terms":"Two days","note":"Counteroffer"}
+            """;
+        api("POST",path,revised,201);
+        api("POST",path+"/1/accept","{}",409);
+        api("POST",path+"/2/accept","{}",204);
+        api("POST",path,revised.replace("previous\":1","previous\":2"),409);
+        var history=json.readTree(api("GET",path,null,200)).get("history");
+        assertEquals(2,history.size());
+        assertEquals(18626.50,history.get(0).get("standard_total").asDouble());
+        assertEquals(18000,history.get(1).get("offered_total").asInt());
+        assertEquals(17500,history.get(0).get("offered_total").asInt());
+        assertEquals(history.get(1).get("snapshot"),history.get(0).get("snapshot"));
+        assertFalse(history.get(0).get("accepted_at").isNull());
     }
 
     void calendar(String enquiry,String space,String other) throws Exception {

@@ -7,6 +7,54 @@ for (const width of [1366, 390]) {
   test("owner journey at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     let logged = false;
+    const info = {
+      business: "Royal Palace Banquet",
+      customer: "Sample Customer",
+      phone: "1234567890",
+      email: "",
+      event_name: "Wedding",
+      start_date: "2027-04-12",
+      end_date: "2027-04-13",
+      guests: 250,
+      status: "New",
+    };
+    const history: Record<string, unknown>[] = [];
+    await page.route("**/api/quotes/**", (route) => {
+      const req = route.request();
+      if (req.method() === "GET")
+        return route.fulfill({
+          json: {
+            event: info,
+            catalogue: [
+              {
+                description: "Reception",
+                product: "p",
+                slot: "s",
+                rate: 32000,
+                currency: "INR",
+              },
+            ],
+            history,
+          },
+        });
+      if (req.url().endsWith("/accept")) history[0].accepted_at = "2027-03-01";
+      else {
+        const b = req.postDataJSON();
+        history.unshift({
+          revision: history.length + 1,
+          issued_at: "2027-02-01",
+          currency: "INR",
+          standard_total: 64000,
+          offered_total: Number(b.total),
+          terms: b.terms,
+          internal_note: b.note,
+          snapshot: b.items.length
+            ? { event: info, items: b.items }
+            : history[0].snapshot,
+        });
+      }
+      return route.fulfill({ status: 204 });
+    });
     let booked = false;
     const slot = {
       id: "r",
@@ -211,6 +259,28 @@ for (const width of [1366, 390]) {
     await page.getByRole("button", { name: /Follow-ups/ }).click();
     await expect(page.getByText("Wedding")).toBeVisible();
     await expect(page.getByText(/Rose Room/)).toBeVisible();
+    await page.getByText("Quotations", { exact: true }).click();
+    await page.getByText("Create quotation").click();
+    await page.getByLabel("Rate or package").selectOption("p");
+    await page.getByLabel("Quantity").fill("2");
+    await expect(page.locator(".quoteTotal")).toContainText("64,000.00");
+    await page.getByText("Save quotation").click();
+    await page.getByText("Negotiate price").click();
+    await page.getByLabel("Offered total").fill("60000");
+    await page.getByLabel("Private negotiation note").fill("Internal only");
+    await page.getByText("Save revision").click();
+    await expect(page.locator(".quoteSheet")).toContainText("60,000.00");
+    await page.emulateMedia({ media: "print" });
+    await expect(page.getByText(/Internal only/)).toBeHidden();
+    await expect(page.locator(".quoteSheet")).toBeVisible();
+    await page.emulateMedia({ media: "screen" });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByText("Mark agreed").click();
+    await expect(page.locator(".quoteSheet")).toContainText("Agreed total");
+    await page.getByText("Back to enquiries").click();
     await page.getByText("Check availability").click();
     await expect(page.getByLabel("End date and time")).toHaveValue(
       "2027-04-14T00:00",

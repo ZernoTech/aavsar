@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Plus, ArrowRight } from "lucide-react";
+import { Quotes } from "./quotes";
 import type { Inventory } from "./venues";
 
 type Customer = { id: string; name: string; phone: string; email: string };
@@ -42,6 +43,7 @@ export function Contacts({
   schedule: (id: string) => void;
 }) {
   const [data, set] = useState<Data>();
+  const [quote, setQuote] = useState("");
   const [edit, open] = useState<Editor>();
   const [tab, select] = useState("Customers");
   const [search, query] = useState("");
@@ -179,6 +181,16 @@ export function Contacts({
   const selected = linked(current?.id);
   const available =
     inventory?.halls.filter((h) => h.active || selected.includes(h.id)) ?? [];
+  if (quote)
+    return (
+      <Quotes
+        enquiry={quote}
+        back={() => {
+          setQuote("");
+          load().catch(() => say("Refresh to update enquiries."));
+        }}
+      />
+    );
   return (
     <div className="contacts">
       {message && <p role="status">{message}</p>}
@@ -480,6 +492,14 @@ export function Contacts({
                   </p>
                   <p>{linked(e.id).map(roomName).join(", ")}</p>
                   <p>{e.notes}</p>
+                  <button
+                    onClick={() => {
+                      setQuote(e.id);
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    Quotations
+                  </button>
                   <div className="row">
                     {e.follow_up ? (
                       <strong className={due(e) ? "due" : ""}>
