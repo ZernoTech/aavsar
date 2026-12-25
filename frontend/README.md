@@ -93,8 +93,16 @@ The register has no edit, correction, reversal or refund workflow yet. Avoid ent
 
 ## Staff and preparation
 
-1. Open Staff → Directory. Add a name, job title and optional phone. Use the short ID to distinguish people with similar names. These records do not grant sign-in access.
+1. Open Staff → Directory. Add a name, job title and optional phone. Use the short ID to distinguish people with similar names. A directory entry alone grants no sign-in access.
 2. In Bookings, open a confirmed or preparing booking. Under Preparation tasks, choose an active staff member, enter the work and optionally set a due date. Add one task per checklist item.
 3. In Staff → Task board, filter by person and status. Overdue means unfinished work due before today in India. Select Name only for tasks created before V14. Choose an active staff member and select Update assignment to link an open task. The event button opens the booking.
 4. Mark tasks complete after checking the work. Reopen a task in the booking before the event begins. Reactivate an inactive assignee first if necessary. Cancelled bookings retain their tasks outside the open queue.
 5. Use View tasks in the directory before deactivating a person. Complete or reassign open tasks first. Reactivation keeps the same staff ID and history.
+
+## Employee workspace
+
+1. As owner, open Staff → Directory → Login access on an active record. Choose Create login and confirm. Give the staff ID and single-use code privately to that person. Codes expire after 24 hours. No email is sent.
+2. In a separate browser profile on the same local computer, choose Activate staff. Enter the code, set a password of 15–128 characters and sign in with the staff ID. No new trial is created.
+3. My tasks shows assigned work for confirmed and preparing events. Reminders update in the visible tab every minute and on focus. Mark complete after checking the work. Owners can reopen tasks from Bookings.
+4. Owners can reset or revoke access in the directory. Reset replaces existing credentials immediately. Revoke access works even when tasks remain open.
+5. Staff → Performance counts non-cancelled tasks by current assignee, including work checked off by an owner. On-time totals compare completion dates in IST with due dates. Tasks without both dates do not enter the on-time calculation.

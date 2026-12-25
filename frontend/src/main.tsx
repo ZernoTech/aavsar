@@ -21,6 +21,7 @@ import "@fontsource-variable/dm-sans";
 import "@fontsource/fraunces/400.css";
 import "./style.css";
 
+import { Employee, type EmployeeProfile } from "./employee";
 type Owner = {
   id: string;
   email: string;
@@ -77,11 +78,19 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
           result.status >= 500
             ? "Backend unavailable. Start Aavsar on port 8082."
             : mode === "login"
-              ? "Check your email and password."
-              : mode === "activate"
+              ? "Check your email or staff ID and password."
+              : mode.startsWith("activate")
                 ? "Check the code and password. Codes expire after 24 hours."
                 : "Check your registration details.",
         );
+      if (mode === "activate-staff") {
+        const { login } = await result.json();
+        switchTo(
+          "login",
+          "Staff account activated. Save your staff ID and sign in with it: " +
+            login,
+        );
+      }
       if (mode === "login") await refresh();
       if (mode === "register")
         switchTo(
@@ -118,13 +127,15 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
       </div>
       <section>
         <div className="card signin">
-          <small>OWNER ACCESS</small>
+          <small>WORKSPACE ACCESS</small>
           <h2>
             {mode === "login"
               ? "Welcome back"
-              : mode === "activate"
-                ? "Activate account"
-                : "Register your venue"}
+              : mode === "activate-staff"
+                ? "Activate staff account"
+                : mode === "activate"
+                  ? "Activate account"
+                  : "Register your venue"}
           </h2>
           <form key={mode} onSubmit={submit}>
             {mode === "register" && (
@@ -133,11 +144,11 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                 <input name="business" required maxLength={150} />
               </label>
             )}
-            {mode !== "activate" ? (
+            {!mode.startsWith("activate") ? (
               <label>
-                Owner email
+                {mode === "login" ? "Owner email or staff ID" : "Owner email"}
                 <input
-                  type="email"
+                  type={mode === "login" ? "text" : "email"}
                   autoComplete="username"
                   name={mode === "login" ? "username" : "email"}
                   required
@@ -175,7 +186,9 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                   ? "Sign in"
                   : mode === "register"
                     ? "Request activation"
-                    : "Start 30-day trial"}
+                    : mode === "activate-staff"
+                      ? "Activate staff account"
+                      : "Start 30-day trial"}
               <ArrowRight />
             </button>
           </form>
@@ -184,6 +197,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
               login: "Sign in",
               register: "Register",
               activate: "Activate with code",
+              "activate-staff": "Activate staff",
             })
               .filter(([key]) => key !== mode)
               .map(([key, text]) => (
@@ -421,7 +435,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
   );
 }
 function App() {
-  const [owner, set] = useState<Owner | null>();
+  const [owner, set] = useState<Owner | EmployeeProfile | null>();
   const [failed, fail] = useState(false);
   async function refresh() {
     try {
@@ -451,8 +465,20 @@ function App() {
       </main>
     );
   if (owner === undefined) return <p>Loading workspace…</p>;
+  if (owner?.role_code === "STAFF")
+    return (
+      <Employee
+        key={owner.id}
+        profile={owner as EmployeeProfile}
+        refresh={refresh}
+        exit={async () => {
+          if ((await post("logout", new FormData())).ok) set(null);
+          else throw Error();
+        }}
+      />
+    );
   return owner ? (
-    <Dashboard key={owner.id} owner={owner} exit={() => set(null)} />
+    <Dashboard key={owner.id} owner={owner as Owner} exit={() => set(null)} />
   ) : (
     <SignIn refresh={refresh} />
   );

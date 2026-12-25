@@ -1165,3 +1165,22 @@ dd {
 .staff .card {
   overflow-wrap: anywhere;
 }
+.employee {
+  width: min(100%, 760px);
+  margin: auto;
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+.employee > .row {
+  margin-bottom: 40px;
+}
+.employee .card {
+  margin: 18px 0;
+}
+.employee h1 {
+  font-size: clamp(30px, 6vw, 48px);
+}
+.signin .tools,
+.signin .tabs {
+  flex-wrap: wrap;
+}

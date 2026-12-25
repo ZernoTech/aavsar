@@ -510,3 +510,47 @@ for (const width of [1366, 390]) {
     await expect(page.getByText("Welcome back")).toBeVisible();
   });
 }
+for (const width of [390, 1366]) {
+  test("employee workspace " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    let done = false;
+    await page.route("**/api/auth/me", (r) =>
+      r.fulfill({
+        json: {
+          id: "person",
+          name: "Anita",
+          business_name: "Royal",
+          role_code: "STAFF",
+          tasks: [
+            {
+              id: "task",
+              event: "Wedding",
+              title: "Prepare stage",
+              starts: "2027-01-01 10:00",
+              ends: "2027-01-02 17:00",
+              due: "2020-01-01",
+              done,
+            },
+          ],
+        },
+      }),
+    );
+    await page.route("**/api/auth/csrf", (r) =>
+      r.fulfill({ json: { token: "test" } }),
+    );
+    await page.route("**/api/employee/tasks/task", (r) => {
+      done = true;
+      return r.fulfill({ status: 200 });
+    });
+    await page.goto("/");
+    await expect(page.getByText(/1 overdue/)).toBeVisible();
+    await expect(page.getByText("Inventory", { exact: true })).toHaveCount(0);
+    await page.getByText("Mark complete").click();
+    await expect(page.getByText("Task completed.")).toBeVisible();
+    await page.getByText("Done", { exact: true }).click();
+    await expect(page.getByText("Prepare stage")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  });
+}

@@ -22,6 +22,11 @@ class OwnerSecurity {
         return email -> {
             if (!env.matchesProfiles("runtime") || email.length() > 254)
                 throw new UsernameNotFoundException("Unknown owner");
+            if (email.strip().matches("(?i)s-[0-9a-f]{12}"))
+                return db.query("select * from public.staff_login(?)", (row,i) ->
+                    User.withUsername(row.getString("staff_id")+":"+row.getString("tenant_id")+":"+row.getString("generation"))
+                        .password(row.getString("encoded")).roles("STAFF").build(), email.strip())
+                    .stream().findFirst().orElseThrow(() -> new UsernameNotFoundException("Unknown staff"));
             return db.query("select * from public.owner_login(?)", (row, i) ->
                     User.withUsername(row.getObject("account_id", UUID.class) + ":" +
                             row.getObject("business_id", UUID.class))
@@ -40,7 +45,10 @@ class OwnerSecurity {
                 .requestMatchers("/api/calendar/**", "/api/quotes/**", "/api/payments/**", "/api/bookings/**").hasRole("OWNER")
                 .requestMatchers("/api/health", "/owner.html", "/api/auth/csrf",
                         "/api/auth/register", "/api/auth/activate", "/error").permitAll()
-                .requestMatchers("/api/auth/me", "/api/venues", "/api/venues/**", "/api/contacts/**").hasRole("OWNER")
+                .requestMatchers("/api/auth/activate-staff").permitAll()
+                .requestMatchers("/api/auth/me").hasAnyRole("OWNER","STAFF")
+                .requestMatchers("/api/employee/**").hasRole("STAFF")
+                .requestMatchers("/api/venues", "/api/venues/**", "/api/contacts/**").hasRole("OWNER")
                 .anyRequest().denyAll())
             .formLogin(f -> f.loginPage("/owner.html").loginProcessingUrl("/api/auth/login")
                 .successHandler((req,res,auth) -> res.setStatus(204))

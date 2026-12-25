@@ -1,4 +1,4 @@
--- Run once with psql as the local administrator after V11.
+-- Run once with psql as the local administrator after V15.
 \set ON_ERROR_STOP on
 BEGIN;
 DO $$
@@ -24,6 +24,9 @@ GRANT INSERT(supplier_id,purchase_cost) ON stock_receipts TO aavsar_runtime;
 GRANT SELECT, INSERT(booking_id,item_id,kind,quantity,previous) ON stock_recoveries TO aavsar_runtime;
 GRANT SELECT, INSERT(name,job,phone), UPDATE(name,job,phone,active) ON venue_staff TO aavsar_runtime;
 GRANT INSERT(staff_id,due_on), UPDATE(staff_id,due_on,assignee) ON booking_tasks TO aavsar_runtime;
+GRANT EXECUTE ON FUNCTION public.manage_staff_access(uuid,text), public.activate_staff(text,text),
+    public.staff_login(text), public.employee_home(uuid,uuid,uuid), public.employee_finish(uuid,uuid,uuid,uuid)
+    TO aavsar_runtime;
 GRANT UPDATE(quantity) ON stock_items TO aavsar_runtime;
 GRANT SELECT, INSERT(booking_id,item_id,quantity), UPDATE(quantity,issued_at,returned,damaged,missing,consumed,settled_at,released_at) ON booking_stock TO aavsar_runtime;
 GRANT SELECT, INSERT(quote_id,request_id,sequence_no,received_on,method,reference,amount,balance_after)

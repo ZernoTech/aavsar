@@ -49,10 +49,26 @@ class OwnerController {
         if (id == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     }
 
+    @PostMapping("/activate-staff")
+    @ResponseStatus(HttpStatus.CREATED)
+    Map<String,String> activateStaff(@Valid @RequestBody Activation request) {
+        String handle=db.queryForObject("select public.activate_staff(?,?)",String.class,
+                request.code().toString(),passwords.encode(request.password()));
+        if (handle==null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        return Map.of("login",handle);
+    }
+
     @GetMapping("/me")
     @Transactional(readOnly=true)
     Map<String,Object> me(Principal principal) {
         String[] identity = principal.getName().split(":");
+        if (identity.length==3) {
+            var profile=db.queryForList("select * from public.employee_home(?,?,?)",
+                    UUID.fromString(identity[0]),UUID.fromString(identity[1]),UUID.fromString(identity[2]))
+                    .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
+            profile.put("tasks",new tools.jackson.databind.json.JsonMapper().readTree((String)profile.get("tasks")));
+            return profile;
+        }
         db.queryForMap("select set_config('aavsar.user_id', ?, true), set_config('aavsar.tenant_id', ?, true)",
                 identity[0], identity[1]);
         return db.queryForList("""

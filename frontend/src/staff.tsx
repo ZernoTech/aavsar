@@ -78,6 +78,46 @@ export function Staff({ view }: { view: (id: string) => void }) {
       wait(false);
     }
   }
+  const [invite, setInvite] = useState<{
+    id: string;
+    code: string;
+    login_id: string;
+  }>();
+  async function access(m: Member, action: "invite" | "revoke") {
+    if (
+      !window.confirm(
+        action === "invite"
+          ? "Create a one-time code for " +
+              m.name +
+              "? Any existing password, code and session will stop working."
+          : "Revoke access for " + m.name + " immediately?",
+      )
+    )
+      return;
+    setInvite(undefined);
+    wait(true);
+    say("");
+    try {
+      const { token } = await (await fetch("/api/auth/csrf")).json();
+      const r = await fetch(
+        "/api/bookings/staff/" + m.id + "/access?action=" + action,
+        { method: "POST", headers: { "X-CSRF-TOKEN": token } },
+      );
+      if (!r.ok) throw Error();
+      const result = await r.json();
+      if (action === "invite") setInvite({ ...result, id: m.id });
+      await load();
+      say(
+        action === "invite"
+          ? "Code created. Share privately with the employee."
+          : "Access revoked.",
+      );
+    } catch {
+      say("Refresh to check access. Generate a new code if necessary.");
+    } finally {
+      wait(false);
+    }
+  }
   const today = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Kolkata",
   }).format(new Date());
@@ -115,7 +155,7 @@ export function Staff({ view }: { view: (id: string) => void }) {
         {tasks.filter((t) => t.late).length} overdue
       </p>
       <div className="tools">
-        {["Directory", "Task board"].map((label) => (
+        {["Directory", "Task board", "Performance"].map((label) => (
           <button
             key={label}
             className={tab === label ? "primary" : ""}
@@ -126,6 +166,45 @@ export function Staff({ view }: { view: (id: string) => void }) {
         ))}
       </div>
       <div role="status">{msg}</div>
+      {tab === "Performance" && (
+        <>
+          <p>
+            All non-cancelled assignments by current assignee. On-time counts
+            include only tasks with a deadline and a recorded completion date
+            (IST).
+          </p>
+          {team.map((m) => {
+            const assigned = tasks.filter(
+              (t) => t.staff_id === m.id && t.state !== "Cancelled",
+            );
+            const done = assigned.filter((t) => t.done);
+            const measured = done.filter((t) => t.completed_at && t.due_on);
+            const onTime = measured.filter(
+              (t) =>
+                new Intl.DateTimeFormat("sv-SE", {
+                  timeZone: "Asia/Kolkata",
+                }).format(new Date(t.completed_at!)) <= t.due_on!,
+            );
+            return (
+              <article className="card record" key={m.id}>
+                <small>
+                  {m.job} · #{m.id.slice(0, 6)}
+                </small>
+                <h2>{m.name}</h2>
+                <p>
+                  {done.length} completed · {assigned.length - done.length} open
+                  · {assigned.filter((t) => t.late).length} overdue
+                </p>
+                <strong>
+                  {measured.length
+                    ? onTime.length + " of " + measured.length + " on time"
+                    : "No timed completions"}
+                </strong>
+              </article>
+            );
+          })}
+        </>
+      )}
       {data && tab === "Directory" && (
         <>
           <p>
@@ -191,6 +270,51 @@ export function Staff({ view }: { view: (id: string) => void }) {
                   {count > 0 && (
                     <p>Finish or reassign open tasks before deactivating.</p>
                   )}
+                  <details>
+                    <summary>
+                      Login access · {m.access_state ?? "No login"}
+                    </summary>
+                    {m.login_id && (
+                      <p>
+                        Staff ID <strong>{m.login_id}</strong>
+                      </p>
+                    )}
+                    <p>
+                      Staff can view and complete only their assigned tasks. Job
+                      titles do not grant owner access.
+                    </p>
+                    <div className="tools">
+                      {m.active && (
+                        <button
+                          disabled={busy}
+                          onClick={() => access(m, "invite")}
+                        >
+                          {m.login_id ? "Reset login" : "Create login"}
+                        </button>
+                      )}
+                      {m.access_state && m.access_state !== "Disabled" && (
+                        <button
+                          disabled={busy}
+                          onClick={() => access(m, "revoke")}
+                        >
+                          Revoke access
+                        </button>
+                      )}
+                    </div>
+                    {invite?.id === m.id && m.access_state === "Invited" && (
+                      <div className="card">
+                        <strong>One-time code · valid for 24 hours</strong>
+                        <p>{invite.code}</p>
+                        <p>
+                          Share this privately. The employee chooses Activate
+                          staff on the sign-in page.
+                        </p>
+                        <button onClick={() => setInvite(undefined)}>
+                          Hide code
+                        </button>
+                      </div>
+                    )}
+                  </details>
                   <details>
                     <summary>Edit staff</summary>
                     <form

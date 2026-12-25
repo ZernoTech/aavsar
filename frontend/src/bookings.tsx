@@ -32,6 +32,7 @@ type Task = {
   assignee: string;
   staff_id: string | null;
   due_on: string | null;
+  completed_at: string | null;
   done: boolean;
 };
 type Stock = {
@@ -48,6 +49,8 @@ type Stock = {
   consumed: number;
 };
 export type Member = {
+  login_id: string | null;
+  access_state: string | null;
   id: string;
   name: string;
   job: string;

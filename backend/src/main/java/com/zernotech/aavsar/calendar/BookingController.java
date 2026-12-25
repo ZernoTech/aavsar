@@ -72,11 +72,11 @@ public class BookingController {
             order by b.starts desc,b.id
             """),"tasks",db.queryForList("""
                 select t.id,t.booking_id,t.title,t.staff_id,coalesce(s.name,t.assignee) as assignee,
-                       to_char(t.due_on,'YYYY-MM-DD') as due_on,t.done
+                       to_char(t.due_on,'YYYY-MM-DD') as due_on,t.done,t.completed_at
                 from booking_tasks t left join venue_staff s on s.id=t.staff_id and s.tenant_id=t.tenant_id
                 order by t.due_on nulls last,t.title
                 """),
-            "staff",db.queryForList("select id,name,job,phone,active from venue_staff order by active desc,name,id"),
+            "staff",db.queryForList("select s.id,s.name,s.job,s.phone,s.active,a.login_id,a.access_state from venue_staff s left join lateral public.manage_staff_access(s.id,'status') a on true order by active desc,name,id"),
             "items",db.queryForList("select id,name,quantity,category,unit,minimum,unit_cost from stock_items order by name"),
             "stock",db.queryForList("""
                 select s.booking_id,s.item_id,i.name,s.quantity,s.issued_at,s.settled_at,s.released_at,
@@ -109,6 +109,14 @@ public class BookingController {
         }
         db.update("update bookings set stage=? where id=?",step.stage(),id);
         db.update("insert into booking_history(booking_id,stage) values (?,?)",id,step.stage());
+    }
+
+    @PostMapping("/staff/{id}/access")
+    public Map<String,Object> access(Principal principal,@PathVariable UUID id,@RequestParam String action) {
+        authorize(principal);
+        require(Set.of("invite","revoke").contains(action));
+        return db.queryForList("select * from public.manage_staff_access(?,?)",id,action)
+                .stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.CONFLICT));
     }
 
     @PostMapping("/staff")
