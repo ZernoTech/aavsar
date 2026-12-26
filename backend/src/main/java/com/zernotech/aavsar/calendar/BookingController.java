@@ -244,6 +244,32 @@ public class BookingController {
         db.update("insert into booking_history(booking_id,stage) values (?,?)",id,step.stage());
     }
 
+    record RoleChange(@NotBlank String expected,@NotBlank String role) {}
+
+    @GetMapping("/security")
+    public Map<String,Object> security(Principal principal) {
+        authorize(principal);
+        return Map.of("members",db.queryForList("""
+            select s.id,s.name,s.job,s.active,a.login_id,a.access_state,coalesce(r.access_role,'STAFF') as role
+            from venue_staff s left join public.staff_roles() r on r.person=s.id
+            left join lateral public.manage_staff_access(s.id,'status') a on true
+            order by s.active desc,s.name,s.id
+            """),"history",db.queryForList("""
+            select s.name,h.staff_id,h.actor,h.old_role,h.new_role,h.changed_at
+            from staff_role_history h join venue_staff s on s.id=h.staff_id and s.tenant_id=h.tenant_id
+            order by h.changed_at desc limit 50
+            """));
+    }
+
+    @PutMapping("/staff/{id}/role")
+    public void role(Principal principal,@PathVariable UUID id,@Valid @RequestBody RoleChange changes) {
+        authorize(principal);
+        if (!Set.of("STAFF","EVENT_MANAGER","STOCK_VIEWER","ACCOUNTS_VIEWER").contains(changes.role()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        require(Boolean.TRUE.equals(db.queryForObject("select public.set_staff_role(?,?,?)",
+                Boolean.class,id,changes.expected(),changes.role())));
+    }
+
     @PostMapping("/staff/{id}/access")
     public Map<String,Object> access(Principal principal,@PathVariable UUID id,@RequestParam String action) {
         authorize(principal);

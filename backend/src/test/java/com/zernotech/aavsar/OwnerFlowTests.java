@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfEnvironmentVariable(named="AAVSAR_TEST_FIXTURES", matches="true")
 class OwnerFlowTests {
     @Value("${local.server.port}") int port;
+    String otherStaff;
     HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
     JsonMapper json = new JsonMapper();
 
@@ -349,9 +350,42 @@ class OwnerFlowTests {
         api("PUT",path+"/cost","{\"amount\":100,\"revision\":0}",403);
         api("GET","/contacts",null,403);
         api("PUT","/employee/tasks/"+UUID.randomUUID(),"{}",409);
-        api("PUT","/employee/tasks/"+task,"{}",200);
+        String changeRole=directory+"/"+secondStaff+"/role";
+        String change="{\"expected\":\"%s\",\"role\":\"%s\"}";
+        api("GET","/bookings/security",null,403);
+        api("PUT",changeRole,change.formatted("STAFF","EVENT_MANAGER"),403);
         var employeeClient=client;
         client=ownerClient;
+        api("PUT",changeRole,change.formatted("STAFF","OWNER"),400);
+        api("PUT",directory+"/"+firstStaff+"/role",change.formatted("STAFF","STOCK_VIEWER"),409);
+        if(otherStaff!=null)api("PUT",directory+"/"+otherStaff+"/role",change.formatted("STAFF","STOCK_VIEWER"),409);
+        otherStaff=secondStaff;
+        api("PUT",directory+"/"+firstStaff+"/active?active=true","{}",200);
+        api("PUT",path+"/tasks/"+task+"/assignment","{\"staffId\":\""+firstStaff+"\"}",200);
+        client=employeeClient;
+        api("PUT","/employee/tasks/"+task,"{}",409);
+        String previousRole="STAFF";
+        for(String role:java.util.List.of("STOCK_VIEWER","ACCOUNTS_VIEWER","EVENT_MANAGER","STAFF")) {
+            client=ownerClient;
+            api("PUT",changeRole,change.formatted(previousRole,role),200);
+            api("PUT",changeRole,change.formatted(previousRole,role),409);
+            client=employeeClient;
+            call("me",null,403);
+            api("PUT","/employee/tasks/"+task,"{}",409);
+            call("login",credentials,204);
+            var scoped=json.readTree(call("me",null,200).body());
+            assertEquals(role,scoped.get("role_code").asString());
+            assertEquals(role.equals("EVENT_MANAGER")?1:0,scoped.get("tasks").size());
+            assertEquals(role.equals("STOCK_VIEWER"),scoped.get("stock").isArray());
+            assertEquals(role.equals("ACCOUNTS_VIEWER"),scoped.get("collections").isArray());
+            if(role.equals("STOCK_VIEWER")) assertEquals(1,scoped.get("stock").size());
+            api("GET","/bookings",null,403);
+            api("GET","/bookings/security",null,403);
+            api("PUT","/employee/tasks/"+task,"{}",role.equals("EVENT_MANAGER")?200:409);
+            previousRole=role;
+        }
+        client=ownerClient;
+        assertEquals(4,json.readTree(api("GET","/bookings/security",null,200)).get("history").size());
         api("POST",access+"revoke","{}",200);
         client=employeeClient;
         call("me",null,403);

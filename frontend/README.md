@@ -135,3 +135,10 @@ The register has no edit, correction, reversal or refund workflow yet. Avoid ent
 ### Choosing equipment
 
 Open Bookings → View booking → Equipment & supplies on a confirmed or preparing event. Choose Equipment section and Item type. If the item is new, enter the total units owned and choose Add stock item. Then enter the units needed for the event and choose Reserve. The server checks availability for the event dates. Use Existing stock for previously named items. Custom item supports equipment outside the shortlist. Inventory → Add inventory uses the same section list without reserving anything.
+
+## Users & security
+
+1. As owner, open Staff and use Login access for an active employee. Share the login ID and activation code privately. Have the employee activate their login first.
+2. Open Users & security. Search for the employee, choose Access role and confirm Save role. Job titles do not grant permissions.
+3. Ask the employee to sign in again. Staff can work on their own tasks. Event managers can also complete team tasks. Stock viewers see physical counts and Accounts viewers see this month’s collection totals by method and currency. These two summaries are read-only.
+4. Review recent changes in Users & security. Select Staff to remove extra permissions or revoke login access in Staff to block access. Login resets clear additional permissions.

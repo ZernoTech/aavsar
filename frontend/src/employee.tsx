@@ -1,12 +1,19 @@
 import { useState, useEffect } from "react";
+import { roles, type Role } from "./security";
 export type EmployeeProfile = {
   id: string;
   name: string;
   business_name: string;
-  role_code: "STAFF";
+  role_code: Role;
+  stock?:
+    { name: string; unit: string; usable: number; issued: number }[] | null;
+  collections?:
+    | { currency: string; method: string; amount: number; receipts: number }[]
+    | null;
   tasks: {
     id: string;
     title: string;
+    assignee?: string;
     due: string | null;
     event: string;
     starts: string;
@@ -71,10 +78,47 @@ export function Employee({
           Sign out
         </button>
       </div>
-      <small>STAFF WORKSPACE</small>
+      <small>{roles[profile.role_code].name} workspace</small>
       <h1>{profile.name}</h1>
+      {profile.stock && (
+        <section className="card">
+          <h2>Stock overview</h2>
+          <p>Read only · Current physical counts</p>
+          {!profile.stock.length && <p>No items yet.</p>}
+          {profile.stock.map((i) => (
+            <div key={i.name} className="reportLine">
+              <strong>
+                {i.name} ({i.unit})
+              </strong>
+              <span>
+                On hand {i.usable - i.issued} · Issued {i.issued}
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
+      {profile.collections && (
+        <section className="card">
+          <h2>Collections this month</h2>
+          <p>Read only · Payment dates through today in India</p>
+          {!profile.collections.length && <p>No payments yet.</p>}
+          {profile.collections.map((c) => (
+            <div className="reportLine" key={c.currency + c.method}>
+              <span>
+                {c.method} · {c.receipts} receipts
+              </span>
+              <strong>
+                {c.currency}{" "}
+                {c.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+              </strong>
+            </div>
+          ))}
+        </section>
+      )}
       <section className="card">
-        <h2>My tasks</h2>
+        <h2>
+          {profile.role_code === "EVENT_MANAGER" ? "Team tasks" : "My tasks"}
+        </h2>
         <p role="status">
           {overdue} overdue · {due} due today · {open.length} open
         </p>
@@ -109,6 +153,9 @@ export function Employee({
           </small>
           <h2>{t.title}</h2>
           <strong>{t.event}</strong>
+          {profile.role_code === "EVENT_MANAGER" && (
+            <p>Assigned to {t.assignee}</p>
+          )}
           <p>
             {t.starts} – {t.ends}
           </p>

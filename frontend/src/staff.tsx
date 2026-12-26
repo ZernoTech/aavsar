@@ -26,7 +26,13 @@ function fields(m?: Member) {
   );
 }
 
-export function Staff({ view }: { view: (id: string) => void }) {
+export function Staff({
+  view,
+  security,
+}: {
+  security: () => void;
+  view: (id: string) => void;
+}) {
   const [data, set] = useState<Data>();
   const [msg, say] = useState("");
   const [busy, wait] = useState(false);
@@ -145,6 +151,7 @@ export function Staff({ view }: { view: (id: string) => void }) {
     <section className="contacts bookings staff">
       <div className="row">
         <h2>Staff & tasks</h2>
+        <button onClick={security}>Manage roles</button>
         <button disabled={busy} onClick={refresh}>
           Refresh
         </button>
@@ -280,8 +287,8 @@ export function Staff({ view }: { view: (id: string) => void }) {
                       </p>
                     )}
                     <p>
-                      Staff can view and complete only their assigned tasks. Job
-                      titles do not grant owner access.
+                      New, reset and revoked logins default to Staff. Resetting
+                      a login removes any extra permissions.
                     </p>
                     <div className="tools">
                       {m.active && (

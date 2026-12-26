@@ -1,3 +1,5 @@
+import { Security } from "./security";
+import { ShieldCheck } from "lucide-react";
 import { Calendar } from "./calendar";
 import { Bookings } from "./bookings";
 import { Inventory } from "./inventoryPanel";
@@ -223,6 +225,7 @@ const pages = [
   "Inventory",
   "Staff",
   "Reports",
+  "Users & security",
   "Account",
 ];
 const icons = [
@@ -234,6 +237,7 @@ const icons = [
   Boxes,
   ContactRound,
   ChartColumn,
+  ShieldCheck,
   CircleUserRound,
 ];
 function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
@@ -303,7 +307,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
       <main className="content">
         <header>
           <h2>{pages[page]}</h2>
-          <button onClick={() => nav(8)} className="profile">
+          <button onClick={() => nav(9)} className="profile">
             <span>{initials}</span>Owner
           </button>
         </header>
@@ -373,7 +377,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                     <CalendarDays /> {days ? "Ends" : "Ended"}{" "}
                     {date(owner.trial_ends_at)}
                   </p>
-                  <button onClick={() => nav(8)}>
+                  <button onClick={() => nav(9)}>
                     View account <ArrowRight />
                   </button>
                 </section>
@@ -426,6 +430,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
           )}
           {page === 6 && (
             <Staff
+              security={() => nav(8)}
               view={(id) => {
                 nav(4);
                 setBookingId(id);
@@ -441,7 +446,8 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
               }}
             />
           )}
-          {page === 8 && (
+          {page === 8 && <Security email={owner.email} staff={() => nav(6)} />}
+          {page === 9 && (
             <section className="card single">
               <small>BUSINESS ACCOUNT</small>
               <h2>{owner.name}</h2>
@@ -500,7 +506,7 @@ function App() {
       </main>
     );
   if (owner === undefined) return <p>Loading workspace…</p>;
-  if (owner?.role_code === "STAFF")
+  if (owner && owner.role_code !== "OWNER")
     return (
       <Employee
         key={owner.id}

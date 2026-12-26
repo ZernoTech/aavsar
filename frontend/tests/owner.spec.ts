@@ -713,6 +713,37 @@ for (const width of [1366, 390]) {
     await expect(page.getByText("Run report")).toBeHidden();
     await expect(page.getByText("Due INR 40,000.00")).toBeVisible();
     await page.emulateMedia({ media: "screen" });
+    let teamRole = "STAFF";
+    await page.route("**/api/bookings/security", (route) =>
+      route.fulfill({
+        json: {
+          members: [
+            {
+              id: "a1",
+              name: "Anita",
+              job: "Coordinator",
+              login_id: "s-a1",
+              active: true,
+              access_state: "Active",
+              role: teamRole,
+            },
+          ],
+          history: [],
+        },
+      }),
+    );
+    await page.route("**/api/bookings/staff/a1/role", (route) => {
+      teamRole = route.request().postDataJSON().role;
+      return route.fulfill({ status: 200 });
+    });
+    await page.getByRole("navigation").getByText("Users & security").click();
+    await page.getByLabel("Access role").selectOption("EVENT_MANAGER");
+    page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: "Save role" }).click();
+    await expect(page.getByText("Current role · Event manager")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
     await page.getByRole("button", { name: "Account", exact: true }).click();
     await expect(page.getByText("owner@example.test")).toBeVisible();
     await page.getByText("Sign out").last().click();
@@ -761,5 +792,41 @@ for (const width of [390, 1366]) {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
+  });
+}
+for (const role of ["EVENT_MANAGER", "STOCK_VIEWER", "ACCOUNTS_VIEWER"]) {
+  test("limited view " + role, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 850 });
+    await page.route("**/api/auth/me", (r) =>
+      r.fulfill({
+        json: {
+          id: "p",
+          name: "Anita",
+          business_name: "Royal",
+          role_code: role,
+          tasks: [],
+          stock:
+            role === "STOCK_VIEWER"
+              ? [{ name: "Chair", unit: "piece", usable: 20, issued: 4 }]
+              : null,
+          collections:
+            role === "ACCOUNTS_VIEWER"
+              ? [{ method: "Cash", amount: 250, currency: "INR", receipts: 1 }]
+              : null,
+        },
+      }),
+    );
+    await page.goto("/");
+    await expect(
+      page.getByText(
+        role === "EVENT_MANAGER"
+          ? "Team tasks"
+          : role === "STOCK_VIEWER"
+            ? "Stock overview"
+            : "Collections this month",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
   });
 }

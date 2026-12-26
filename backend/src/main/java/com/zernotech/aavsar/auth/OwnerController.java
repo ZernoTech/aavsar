@@ -60,14 +60,13 @@ class OwnerController {
 
     @GetMapping("/me")
     @Transactional(readOnly=true)
-    Map<String,Object> me(Principal principal) {
+    Object me(Principal principal) {
         String[] identity = principal.getName().split(":");
         if (identity.length==3) {
-            var profile=db.queryForList("select * from public.employee_home(?,?,?)",
-                    UUID.fromString(identity[0]),UUID.fromString(identity[1]),UUID.fromString(identity[2]))
-                    .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
-            profile.put("tasks",new tools.jackson.databind.json.JsonMapper().readTree((String)profile.get("tasks")));
-            return profile;
+            String profile=db.queryForObject("select public.employee_workspace(?,?,?)",String.class,
+                    UUID.fromString(identity[0]),UUID.fromString(identity[1]),UUID.fromString(identity[2]));
+            if(profile==null) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            return new tools.jackson.databind.json.JsonMapper().readTree(profile);
         }
         db.queryForMap("select set_config('aavsar.user_id', ?, true), set_config('aavsar.tenant_id', ?, true)",
                 identity[0], identity[1]);

@@ -2,7 +2,7 @@
 
 ## First sign-up
 
-1. In a PowerShell terminal at the project root, run .\backend\scripts\start-runtime.ps1 and enter the existing aavsar_runtime password. Skip this if port 8082 is already running with V16.
+1. In a PowerShell terminal at the project root, run .\backend\scripts\start-runtime.ps1 and enter the existing aavsar_runtime password. Skip this if port 8082 is already running with V17.
 2. Open http://127.0.0.1:8082/owner.html and use Register. Use the same host for the entire session.
 3. In a second PowerShell terminal at the project root, the administrator runs .\backend\scripts\issue-code.ps1 and enters the postgres password. Verify the email independently before sharing a code. Enter the owner email and leave the business name blank to approve the pending signup. Check that the returned business is correct. UPDATE 0 means no code was issued.
 4. For administrator invitations, skip registration and enter both the verified email and business name in the same script. Supplying a business name replaces any pending request for that address. Never give database credentials to a business owner.
@@ -17,13 +17,13 @@ Flyway V3 expects a privileged migration account able to provision rows under fo
 
 ## Verification
 
-Use an isolated PostgreSQL 16 database. Apply V1–V16 as administrator before running scripts/create-runtime.sql on a fresh cluster. For fixture tests set DB_URL to that disposable aavsar_db, supply PGUSER and PGPASSWORD for its test administrator, seed the two sample businesses from src/test/sql/tenant_isolation.sql before the SET LOCAL ROLE statement, and commit those fixtures only in the disposable database. Set DB_PASSWORD for the restricted login, SPRING_PROFILES_ACTIVE=runtime and AAVSAR_TEST_FIXTURES=true before running mvnw.cmd test from backend. Never enable fixtures against a shared database.
+Use an isolated PostgreSQL 16 database. Apply V1–V17 as administrator before running scripts/create-runtime.sql on a fresh cluster. For fixture tests set DB_URL to that disposable aavsar_db, supply PGUSER and PGPASSWORD for its test administrator, seed the two sample businesses from src/test/sql/tenant_isolation.sql before the SET LOCAL ROLE statement, and commit those fixtures only in the disposable database. Set DB_PASSWORD for the restricted login, SPRING_PROFILES_ACTIVE=runtime and AAVSAR_TEST_FIXTURES=true before running mvnw.cmd test from backend. Never enable fixtures against a shared database.
 
 Before public launch add verified email delivery, rate limiting, account recovery, an authenticated admin console, HTTPS and subscription enforcement. Keep this development instance on loopback.
 
-## Local migration to V16
+## Local migration to V17
 
-From the project root run .\backend\scripts\migrate-local.ps1 in a separate PowerShell window. It runs Flyway via the Spring context test with local postgres credentials. Check backend/target/local-migration.log before restarting the runtime. On an existing installation V16 grants the runtime role access automatically. For new installations create the runtime role after applying the migrations.
+From the project root run .\backend\scripts\migrate-local.ps1 in a separate PowerShell window. It runs Flyway via the Spring context test with local postgres credentials. Check backend/target/local-migration.log before restarting the runtime. On an existing installation V17 grants the runtime role access automatically. For new installations create the runtime role after applying the migrations.
 
 Venues belong to the authenticated business. Space names must be unique within a venue, including archived halls. Owners can edit names and capacities and restore archived halls. The database uses tenant row policies and a composite foreign key to keep halls within their own business.
 V6 adds space_type and facilities to the existing halls table. The /halls routes remain compatible with previous clients. On update, omitted attributes retain their existing values. An empty facilities list clears the amenities.
