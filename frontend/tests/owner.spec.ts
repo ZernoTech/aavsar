@@ -202,6 +202,24 @@ for (const width of [1366, 390]) {
       logged = action === "login";
       return route.fulfill({ status: 204 });
     });
+    await page.route("**/api/bookings/reports?*summary=true", (route) =>
+      route.fulfill({
+        json: {
+          bookings: 2,
+          conversion: [{ source: "Phone", enquiries: 4, converted: 3 }],
+          trend: [
+            {
+              currency: "INR",
+              month: "2027-04",
+              collected: 20000,
+              previous: 10000,
+              sales: 60000,
+              previous_sales: 40000,
+            },
+          ],
+        },
+      }),
+    );
     await page.goto("/");
     await page.getByLabel("Owner email").fill("owner@example.test");
     await page.getByLabel("Password").fill("sample-only-owner-password");
@@ -215,6 +233,7 @@ for (const width of [1366, 390]) {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
+    await expect(page.getByText(/2 bookings · 3 of 4 converted/)).toBeVisible();
     await page.getByText("Set up venue").click();
     await expect(page.getByLabel("Venue address")).toHaveValue("Park Road");
     await page.getByText("Save venue").click();
@@ -384,7 +403,10 @@ for (const width of [1366, 390]) {
       phone: string;
       active: boolean;
     }[] = [];
+    const additions: object[] = [];
     await page.route("**/api/bookings**", (route) => {
+      if (route.request().url().endsWith("/items"))
+        additions.push({ ...route.request().postDataJSON(), id: "table" });
       if (route.request().url().endsWith("/receipts"))
         return route.fulfill({ json: [] });
       if (route.request().url().endsWith("/receive"))
@@ -397,7 +419,7 @@ for (const width of [1366, 390]) {
             staff,
             tasks,
             history: [],
-            items: [chair],
+            items: [chair, ...additions],
             stock: [],
           },
         });
@@ -424,6 +446,38 @@ for (const width of [1366, 390]) {
     await expect(page.getByText("Anita", { exact: true })).toBeVisible();
     await page.getByRole("navigation").getByText("Bookings").click();
     await page.getByText("View booking").click();
+    const section = page.getByLabel("Equipment section");
+    const itemType = page.getByLabel("Item type");
+    await expect(section.locator("option")).toHaveCount(17);
+    await section.selectOption("Tables");
+    await expect(itemType.locator("option")).toHaveText([
+      "Select type",
+      "Regular table",
+      "Round table",
+      "Square table",
+      "Folding table",
+      "Cake-cutting table",
+    ]);
+    await itemType.selectOption("Round table");
+    await section.selectOption("Consumables");
+    await expect(itemType).toHaveValue("");
+    await section.selectOption("Tables");
+    await itemType.selectOption("Round table");
+    await page.getByLabel("Opening quantity").fill("25");
+    await page.getByText("Add stock item", { exact: true }).click();
+    await expect(page.getByLabel("Reserve quantity")).toBeVisible();
+    expect(additions[0]).toMatchObject({
+      category: "Tables",
+      name: "Round table",
+      quantity: 25,
+    });
+    await section.selectOption("existing");
+    await itemType.selectOption("c");
+    await expect(page.getByText(/Chair · 12 in business stock/)).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+
     await page.getByLabel("Task", { exact: true }).fill("Prepare stage");
     await page.getByLabel("Assigned to").selectOption("a1");
     await page.getByLabel("Due date (optional)").fill("2027-04-14");
@@ -508,6 +562,31 @@ for (const width of [1366, 390]) {
       route.fulfill({
         json: {
           days: 1,
+          trend: [
+            {
+              currency: "INR",
+              month: "2027-04",
+              collected: 20000,
+              previous: 10000,
+              sales: 60000,
+              previous_sales: 40000,
+            },
+          ],
+          conversion: [{ source: "Phone", enquiries: 4, converted: 3 }],
+          costs: [
+            {
+              id: "example",
+              event_date: "2027-04-13",
+              event_name: "=demo",
+              spaces: "Garden",
+              packages: "Reception",
+              currency: "INR",
+              sales: 60000,
+              direct_cost: 30000,
+              cost_revision: 1,
+              contribution: 30000,
+            },
+          ],
           events: [
             {
               id: "r",
@@ -567,6 +646,23 @@ for (const width of [1366, 390]) {
     await page.getByLabel("End date", { exact: true }).fill("2027-04-13");
     await page.getByText("Run report").click();
     await expect(page.getByText("50.0%", { exact: true })).toBeVisible();
+    await expect(page.getByText(/100.0% year over year/)).toBeVisible();
+    await page.getByText("Closed sales", { exact: true }).click();
+    await expect(page.getByText(/50.0% year over year/)).toBeVisible();
+    await expect(
+      page.getByText("3 of 4 converted (75.0%)").first(),
+    ).toBeVisible();
+    for (const format of ["Excel", "CSV"]) {
+      const download = page.waitForEvent("download");
+      await page.getByRole("button", { name: format, exact: true }).click();
+      const file = await download;
+      expect(file.suggestedFilename()).toContain("2027-04-13");
+      await file.saveAs(
+        "node_modules/analytics-" +
+          width +
+          (format === "Excel" ? ".xlsx" : ".csv"),
+      );
+    }
     await expect(page.getByText("33.3%", { exact: true })).toBeVisible();
     await page.getByText("Outstanding only").click();
     await expect(page.getByText("Due INR 40,000.00")).toBeVisible();

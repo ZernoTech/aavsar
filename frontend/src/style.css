@@ -1260,3 +1260,67 @@ dd {
     break-after: avoid;
   }
 }
+.businessSnapshot {
+  margin: 20px 0;
+  overflow-wrap: anywhere;
+}
+.reports .trendMonth {
+  display: grid;
+  grid-template-columns: 95px minmax(0, 1fr);
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  break-inside: avoid;
+}
+.trendBar {
+  display: grid;
+  grid-template-columns: 75px minmax(0, 1fr) minmax(70px, 25%);
+  align-items: center;
+  gap: 10px;
+}
+.trendBar progress {
+  width: 100%;
+  accent-color: #166952;
+}
+.trendBar:last-child progress {
+  accent-color: #b27b33;
+}
+.trendBar span:last-child {
+  text-align: right;
+}
+.costRow {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+  break-inside: avoid;
+}
+@media (max-width: 600px) {
+  .reports .trendMonth {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reports .tools button {
+    max-width: 100%;
+  }
+}
+.equipmentPicker .tools label {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 100%;
+}
+.equipmentPicker .tools select,
+.equipmentPicker .tools input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+}
+.equipmentPicker .tools {
+  align-items: flex-end;
+  gap: 14px;
+}
+.equipmentPicker .tools button {
+  min-height: 48px;
+}
+.equipmentPicker p {
+  overflow-wrap: anywhere;
+}

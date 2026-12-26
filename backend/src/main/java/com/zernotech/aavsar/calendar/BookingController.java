@@ -27,7 +27,7 @@ public class BookingController {
     record Staff(@NotBlank @Size(max=100) String name, @NotBlank @Size(max=80) String job,
                  @NotNull @Size(max=24) String phone) {}
     record Assignment(@NotNull UUID staffId, LocalDate dueOn) {}
-    record Item(@NotBlank @Size(max=100) String name,@Min(1) @Max(1000000) int quantity) {}
+    record Item(@NotBlank @Size(max=100) String name,@Min(1) @Max(1000000) int quantity, @Size(max=60) String category) {}
     record Allocation(@NotNull UUID item,@Min(1) @Max(1000000) int quantity) {}
     record Returns(@Min(0) @Max(1000000) int returned,@Min(0) @Max(1000000) int damaged,
                    @Min(0) @Max(1000000) int missing,@Min(0) @Max(1000000) int consumed) {}
@@ -55,17 +55,84 @@ public class BookingController {
     @ResponseStatus(HttpStatus.CONFLICT)
     void duplicate() {}
 
+    record EventCost(@NotNull @PositiveOrZero @Digits(integer=14,fraction=2) BigDecimal amount,
+                     @NotNull @Min(0) Integer revision) {}
+
+    @PutMapping("/{id}/cost")
+    public void recordCost(Principal principal,@PathVariable UUID id,@Valid @RequestBody EventCost cost) {
+        lock(principal,id,"Closed");
+        require(db.update("""
+            update bookings b set direct_cost=?,cost_revision=cost_revision+1
+            where b.id=? and b.cost_revision=? and exists(
+                select from quotations q where q.enquiry_id=b.enquiry_id and q.accepted_at is not null)
+            """,cost.amount(),id,cost.revision())==1);
+    }
+
     @GetMapping("/reports")
     @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
-    public Map<String,Object> reports(Principal principal, @RequestParam LocalDate from, @RequestParam LocalDate to) {
+    public Map<String,Object> reports(Principal principal, @RequestParam LocalDate from, @RequestParam LocalDate to,
+            @RequestParam(defaultValue="false") boolean summary) {
         authorize(principal);
         long days=java.time.temporal.ChronoUnit.DAYS.between(from,to)+1;
-        if (days<1 || days>366 || from.getYear()<1 || to.getYear()>9999)
+        if (days<1 || days>366 || from.getYear()<2 || to.getYear()>9999)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var start=from.atStartOfDay();
         var end=to.plusDays(1).atStartOfDay();
         var result=new LinkedHashMap<String,Object>();
         result.put("days",days);
+        result.put("conversion",db.queryForList("""
+            select e.source,count(*) as enquiries,
+                count(*) filter(where exists(select from bookings b
+                    where b.enquiry_id=e.id and b.cancelled_at is null)) as converted
+            from enquiries e where (e.created_at at time zone 'Asia/Kolkata')::date between ? and ?
+            group by e.source order by enquiries desc,e.source
+            """,from,to));
+        result.put("trend",db.queryForList("""
+            with bounds as (select ?::date as lo,?::date as hi,?::date as prev_lo,?::date as prev_hi),
+            months as (select generate_series(date_trunc('month',lo::timestamp),
+                date_trunc('month',hi::timestamp),interval '1 month')::date as m from bounds),
+            ledger as (
+                select p.received_on as day,q.currency,p.amount as cash,0 as sales
+                from payments p join quotations q on q.id=p.quote_id cross join bounds
+                where p.received_on between prev_lo and hi
+                union all
+                select b.starts::date,q.currency,0,q.offered_total from bookings b
+                join quotations q on q.enquiry_id=b.enquiry_id and q.accepted_at is not null cross join bounds
+                where b.stage='Closed' and b.starts::date between prev_lo and hi
+            ), periods as (
+                select currency,date_trunc('month',day::timestamp)::date as month_start,
+                    sum(cash) filter(where day between lo and hi) as cash,
+                    sum(cash) filter(where day between prev_lo and prev_hi) as prior,
+                    sum(sales) filter(where day between lo and hi) as sales,
+                    sum(sales) filter(where day between prev_lo and prev_hi) as prior_sales
+                from ledger cross join bounds where day between lo and hi or day between prev_lo and prev_hi
+                group by currency,month_start
+            )
+            select c.currency,to_char(m,'YYYY-MM') as month,coalesce(a.cash,0) as collected,
+                coalesce(y.prior,0) as previous,coalesce(a.sales,0) as sales,coalesce(y.prior_sales,0) as previous_sales
+            from months cross join (select distinct currency from periods) c
+            left join periods a on a.currency=c.currency and a.month_start=m
+            left join periods y on y.currency=c.currency and y.month_start=m-interval '1 year'
+            order by c.currency,m
+            """,from,to,from.minusYears(1),to.minusYears(1)));
+        if(summary) {
+            result.put("bookings",db.queryForObject("""
+                select count(*) from bookings where cancelled_at is null and starts<? and ends>?
+                """,Long.class,end,start));
+            return result;
+        }
+        result.put("costs",db.queryForList("""
+            select b.id,b.event_name,to_char(b.starts,'YYYY-MM-DD') as event_date,q.currency,
+                q.offered_total as sales,b.direct_cost,b.cost_revision,q.offered_total-b.direct_cost as contribution,
+                (select string_agg(v.name||' / '||h.name,' + ' order by h.id)
+                    from booking_spaces bs join halls h on h.id=bs.hall_id join venues v on v.id=h.venue_id
+                    where bs.booking_id=b.id) as spaces,
+                (select string_agg(distinct rp.name||' #'||left(rp.id::text,8), ' + ')
+                    from jsonb_array_elements(q.snapshot->'items') line
+                    join rental_packages rp on rp.id::text=line->>'product') as packages
+            from bookings b join quotations q on q.enquiry_id=b.enquiry_id and q.accepted_at is not null
+            where b.stage='Closed' and b.starts>=? and b.starts<? order by b.starts,b.id
+            """,start,end));
         result.put("events",db.queryForList("""
             select b.id,b.event_name,b.stage,b.guests,to_char(b.starts,'YYYY-MM-DD HH24:MI') as starts,
                    to_char(b.ends,'YYYY-MM-DD HH24:MI') as ends,
@@ -248,7 +315,10 @@ public class BookingController {
     @PostMapping("/items")
     public void item(Principal principal,@Valid @RequestBody Item item) {
         authorize(principal);
-        db.update("insert into stock_items(name,quantity) values (?,?)",item.name().strip(),item.quantity());
+        UUID id=db.queryForObject("insert into stock_items(name,quantity) values (?,?) returning id",
+                UUID.class,item.name().strip(),item.quantity());
+        if (item.category()!=null && !item.category().isBlank())
+            db.update("update stock_items set category=? where id=?",item.category().strip(),id);
     }
 
     record Details(@NotBlank @Size(max=60) String category, @NotBlank @Size(max=24) String unit,

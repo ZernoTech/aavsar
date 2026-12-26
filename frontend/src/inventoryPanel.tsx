@@ -1,3 +1,4 @@
+import { EquipmentPicker } from "./equipment";
 import { useEffect, useState, type FormEvent } from "react";
 import type { Data } from "./bookings";
 
@@ -230,24 +231,14 @@ export function Inventory({
         </>
       )}
       <div role="status">{msg}</div>
-      <form className="card tools" onSubmit={(e) => save(e)}>
-        <label>
-          New item
-          <input
-            name="name"
-            required
-            maxLength={100}
-            placeholder="Banquet chair"
-          />
-        </label>
-        <label>
-          Opening quantity
-          <input name="quantity" type="number" min={1} max={1000000} required />
-        </label>
-        <button className="primary" disabled={busy || !data}>
-          Add item
-        </button>
-      </form>
+      <section className="card">
+        <h3>Add inventory</h3>
+        <EquipmentPicker
+          items={data?.items ?? []}
+          busy={busy || !data}
+          save={(e) => save(e)}
+        />
+      </section>
       <div className="tools">
         <label>
           Search inventory

@@ -114,3 +114,16 @@ The register has no edit, correction, reversal or refund workflow yet. Avoid ent
 3. Collections use the payment date, including advances and payments on subsequently cancelled events. They are gross recorded payments. Agreed event value and still due use the full agreed amount and all payments to date for matching non-cancelled events. Each currency is separate. Outstanding only filters the event register. View booking opens its current record.
 4. Occupancy uses booked hours inside the period divided by 24 hours per selected day per space. This is calendar utilization, including nights and holidays. Inventory shows the original reconciliation counts. Staff completion reflects current task status and overdue counts use today in IST.
 5. Choose Print / Save PDF to print the displayed report. The report uses existing V15 data and needs no new migration.
+
+### Owner analytics
+
+1. Overview shows month-to-date collections, closed sales, overlapping events and conversion through today in India. Choose Open reports for a date range of up to 366 inclusive days.
+2. Compare Collections (payment date) with Closed sales (agreed value of closed events by start date). Bars compare matching calendar dates in the previous year, including partial months. Leap-day endpoints shift to 28 February when necessary. A zero prior total has no percentage change. Currencies remain separate.
+3. Enquiry conversion uses the date the enquiry was first recorded in IST. A non-cancelled booking counts once even with multiple spaces or a later event date. Subsequent cancellations can change the result.
+4. In Event contribution, select dates containing the start of a closed event. Enter the total direct cost in the quotation currency, including any attributable supplies or labour, then confirm. Stock estimates are not added automatically. Leave unknown costs blank. Zero means a verified zero cost.
+5. Contribution is agreed value less direct cost, before overhead. Rankings group the complete space combination and linked package combination separately. Do not add the two rankings together. Manually typed quote lines have no package link.
+6. Excel downloads ten sheets. CSV uses Report, Record, Field and Value columns. Both contain the full period data, including both trend measures. Outstanding only filters the on-screen and printed register.
+
+### Choosing equipment
+
+Open Bookings → View booking → Equipment & supplies on a confirmed or preparing event. Choose Equipment section and Item type. If the item is new, enter the total units owned and choose Add stock item. Then enter the units needed for the event and choose Reserve. The server checks availability for the event dates. Use Existing stock for previously named items. Custom item supports equipment outside the shortlist. Inventory → Add inventory uses the same section list without reserving anything.

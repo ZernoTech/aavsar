@@ -2,6 +2,7 @@ import { Calendar } from "./calendar";
 import { Bookings } from "./bookings";
 import { Inventory } from "./inventoryPanel";
 import { Staff } from "./staff";
+import { BusinessSummary } from "./analytics";
 import { Reports } from "./reports";
 import { ChartColumn, ContactRound, Boxes, ClipboardList } from "lucide-react";
 import { Venues, VenueSummary, useInventory } from "./venues";
@@ -327,6 +328,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                   </button>
                 </div>
               </section>
+              <BusinessSummary open={() => nav(7)} />
               <div className="grid">
                 {data ? (
                   <VenueSummary data={data} open={() => nav(1)} />

@@ -1,3 +1,4 @@
+import { EquipmentPicker } from "./equipment";
 import { useState, useEffect, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays } from "lucide-react";
 import { Quotes } from "./quotes";
@@ -299,9 +300,6 @@ export function Bookings({
   const tasks = data.tasks.filter((t) => t.booking_id === id);
   const stock = data.stock.filter((s) => s.booking_id === id && !s.released_at);
   const pending = stock.some((s) => s.issued_at && !s.settled_at);
-  const available = data.items.filter(
-    (i) => !stock.some((s) => s.item_id === i.id),
-  );
   const reasons: string[] = [];
   if (index === 1) {
     if (tasks.some((t) => !t.done)) reasons.push("Finish preparation tasks.");
@@ -459,58 +457,15 @@ export function Bookings({
         <h2>Equipment & supplies</h2>
         {!stock.length && <p>No items allocated.</p>}
         {index < 2 && (
-          <>
-            <details>
-              <summary>Add an item to business stock</summary>
-              <form
-                className="tools"
-                onSubmit={(e) => submit(e, "/bookings/items")}
-              >
-                <input
-                  name="name"
-                  required
-                  aria-label="Item name"
-                  placeholder="Item name"
-                  maxLength={100}
-                />
-                <input
-                  type="number"
-                  name="quantity"
-                  required
-                  min={1}
-                  max={1000000}
-                  aria-label="Stock quantity"
-                  placeholder="Total stock"
-                />
-                <button disabled={busy}>Add stock item</button>
-              </form>
-            </details>
-            {available.length > 0 && (
-              <form
-                className="tools"
-                onSubmit={(e) => submit(e, path + "/reserve")}
-              >
-                <select required name="item" aria-label="Select stock">
-                  <option value="">Select stock</option>
-                  {available.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.name} · {i.quantity} total
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  name="quantity"
-                  required
-                  min={1}
-                  max={1000000}
-                  placeholder="Quantity"
-                  aria-label="Reserve quantity"
-                />
-                <button disabled={busy}>Reserve</button>
-              </form>
-            )}
-          </>
+          <EquipmentPicker
+            key={id}
+            busy={busy}
+            items={data.items}
+            allocated={stock.map((s) => s.item_id)}
+            save={(e, reserve) =>
+              submit(e, reserve ? path + "/reserve" : "/bookings/items")
+            }
+          />
         )}
         {stock.map((s) => {
           const prefix = path + "/stock/" + s.item_id;

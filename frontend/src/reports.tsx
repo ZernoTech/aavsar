@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
-type Report = {
+import { Analytics, type AnalyticsData } from "./analytics";
+import { downloadReport } from "./reportExport";
+export type Report = AnalyticsData & {
   days: number;
   events: {
     id: string;
@@ -126,6 +128,24 @@ export function Reports({
     <section className="contacts reports">
       <div className="row">
         <h2>Reports & analytics</h2>
+        <div className="tools">
+          <button
+            disabled={!result}
+            onClick={() =>
+              result && downloadReport(result, business, range, "xlsx")
+            }
+          >
+            Excel
+          </button>
+          <button
+            disabled={!result}
+            onClick={() =>
+              result && downloadReport(result, business, range, "csv")
+            }
+          >
+            CSV
+          </button>
+        </div>
         <button disabled={!result} onClick={() => window.print()}>
           Print / Save PDF
         </button>
@@ -193,6 +213,7 @@ export function Reports({
               </div>
             ))}
           </div>
+          <Analytics data={result} reload={() => setRange({ ...range })} />
           <h2>Collections & balances</h2>
           <p>
             Collections use the receipt payment date, including advances and
