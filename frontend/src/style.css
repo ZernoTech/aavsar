@@ -1466,3 +1466,33 @@ dd {
     overflow-y: auto;
   }
 }
+
+.operating .expenseGrid {
+  margin-bottom: 20px;
+}
+.operating summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.operating details article {
+  padding: 12px 0;
+  border-top: 1px solid #dee6df;
+}
+.profit .result {
+  background: #e9f5ee;
+  border-radius: 12px;
+  padding: 16px;
+  color: #13483f;
+  margin-top: 14px;
+}
+.profit article {
+  break-inside: avoid;
+}
+.operating .tools input,
+.operating .tools select {
+  min-width: 0;
+  width: 100%;
+}
+.operating .tools label {
+  min-width: 0;
+}

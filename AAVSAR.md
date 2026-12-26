@@ -4,7 +4,7 @@
 
 Aavsar helps a venue team handle an event from the first enquiry through payment, equipment return and closeout. Customers can continue to negotiate and pay offline. Owners use the management dashboard. Employees sign in to a smaller workspace that reflects their permissions.
 
-**Scope of this edition.** This guide covers the local workspace through Flyway V23. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
+**Scope of this edition.** This guide covers the local workspace through Flyway V24. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
 
 | What you want to do | Start here |
 |---|---|
@@ -247,7 +247,17 @@ As owner, open **Staff → Task board**, select the helper, choose **All** and r
 5. Select **Save expenses** and confirm replacement of the combined total. Use **Review expenses** to correct the breakdown later. **Expense history** preserves earlier itemised revisions, the previous total, owner ID and save time.
 6. Run Reports for the event start date. Itemised totals feed Event contribution. The old single-cost field is disabled for that event. Expense dates document when costs occurred. The contribution report still follows event start dates.
 
-Saving a breakdown records costs only. It does not pay vendors or change customer receipts. Operating overhead, vendor balances and net profit reporting are separate future work.
+Saving a breakdown records costs only. It does not pay vendors or change customer receipts. Vendor balances and statutory net profit reporting remain future work.
+
+## Operating expenses and profit and loss
+
+1. As owner, open **Expenses → Operating expenses**. Record shared costs here. Keep costs specific to a booking in Event expenses to avoid counting them twice.
+2. Enter the category, description, amount, currency and first expense date. Choose Once, Monthly or Yearly. The optional end date includes that day.
+3. Save and review the reporting month or year. A monthly expense starting 31 January uses the last day of February and returns to 31 March. Schedules calculate expenses for the selected dates, including future dates. They never initiate payments.
+4. In the register, void a mistaken one-time entry or stop a schedule from the first date to exclude. Earlier occurrences remain. Stopping is permanent. Enter a replacement if needed.
+5. In **Reports**, run the same period and check **Profit & loss**, also available in Excel and CSV. Each currency has a separate result. Closed sales use event start dates and collections use payment dates. Missing direct costs on a closed event keep the result incomplete.
+
+For example, ₹90,000 closed sales less ₹30,000 direct costs gives ₹60,000 event contribution. Subtracting ₹30,000 of shared operating costs gives ₹30,000 operating profit for the period. This management estimate includes scheduled expenses even if unpaid.
 
 ## Reports and reconciliation
 
@@ -302,6 +312,7 @@ Flyway versions cover database changes. Frontend work and the pitch deck are tra
 | V21 | Separate employee views for bookings and quotation totals |
 | V22 | Optional staff permission to start preparation, start and complete an event, with employee attribution |
 | V23 | Owner-managed itemised direct expenses and event cost revision history |
+| V24 | Operating expenses, recurring schedules and profit and loss by currency |
 
 A customer can have many enquiries. Each enquiry can have multiple quote revisions and at most one accepted quote. Payments link to the agreed quotation. Bookings link to enquiries, reserved spaces, stage history, tasks and stock allocations. Staff access links a worker to the business and their effective role. Preserve tenant keys across joins, reports and exports.
 

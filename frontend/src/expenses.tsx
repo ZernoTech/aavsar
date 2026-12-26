@@ -1,3 +1,4 @@
+import { Operating } from "./operating";
 import { useState, useEffect } from "react";
 
 type EventRow = {
@@ -50,6 +51,7 @@ async function read<T>(path: string): Promise<T> {
   return r.json();
 }
 export function Expenses({ reports }: { reports: () => void }) {
+  const [tab, show] = useState("Event expenses");
   const [events, set] = useState<EventRow[]>();
   const [selected, select] = useState("");
   const [query, search] = useState("");
@@ -69,11 +71,26 @@ export function Expenses({ reports }: { reports: () => void }) {
   return (
     <section className="contacts bookings expenses">
       <div className="row">
-        <h2>Event expenses</h2>
+        <h2>Expenses</h2>
         <button onClick={reports}>Open reports</button>
       </div>
       {message && <p role="status">{message}</p>}
-      {event ? (
+      {!event && (
+        <div className="tabs">
+          {["Event expenses", "Operating expenses"].map((name) => (
+            <button
+              key={name}
+              aria-pressed={tab === name}
+              onClick={() => show(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === "Operating expenses" ? (
+        <Operating />
+      ) : event ? (
         <Breakdown
           key={event.id}
           event={event}

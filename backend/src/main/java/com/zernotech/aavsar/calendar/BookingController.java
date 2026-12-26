@@ -124,6 +124,32 @@ public class BookingController {
         }
     }
 
+    @PostMapping("/operating")
+    public void addOperating(Principal principal,@Valid @RequestBody OperatingCosts.Entry entry) {
+        authorize(principal);
+        OperatingCosts.save(db,entry);
+    }
+
+    @PutMapping("/operating/{id}/stop")
+    public void stopOperating(Principal principal,@PathVariable UUID id,@RequestParam LocalDate effective) {
+        authorize(principal);
+        if(effective.getYear()<1 || effective.getYear()>9999) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        require(db.update("""
+            update operating_expenses set stop_before=?,changed_by=aavsar_user_id(),changed_at=clock_timestamp()
+            where id=? and stop_before is null and first_date<=? and (last_date is null or last_date>=?)
+                and (frequency<>'Once' or first_date=?)
+            """,effective,id,effective,effective,effective)==1);
+    }
+
+    @GetMapping("/operating")
+    @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Map<String,Object> operating(Principal principal,@RequestParam LocalDate from,@RequestParam LocalDate to) {
+        authorize(principal);
+        if(to.isBefore(from)||to.isAfter(from.plusDays(365))||from.getYear()<2||to.getYear()>9999)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        return OperatingCosts.report(db,from,to,true);
+    }
+
     @GetMapping("/reports")
     @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> reports(Principal principal, @RequestParam LocalDate from, @RequestParam LocalDate to,
@@ -177,6 +203,7 @@ public class BookingController {
                 """,Long.class,end,start));
             return result;
         }
+        result.put("operating",OperatingCosts.report(db,from,to,false));
         result.put("costs",db.queryForList("""
             select b.id,b.event_name,to_char(b.starts,'YYYY-MM-DD') as event_date,q.currency,
                 q.offered_total as sales,b.direct_cost,b.cost_revision,q.offered_total-b.direct_cost as contribution,

@@ -32,6 +32,25 @@ class RuntimeDatabaseCheck implements InitializingBean {
         if (!Boolean.TRUE.equals(restricted)) {
             throw new IllegalStateException("Runtime requires aavsar_runtime with active tenant row security");
         }
-        log.info("Verified aavsar_runtime and active row security on all three tenant identity tables");
+        // Include future business tables automatically. Authentication secrets are
+        // accessed through functions only, never directly by the runtime login.
+        var unsafe = jdbc.queryForList("""
+                SELECT c.relname::text
+                FROM pg_catalog.pg_class c
+                WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p')
+                  AND CASE WHEN c.relname IN ('owner_requests','owner_credentials','staff_access')
+                      THEN has_any_column_privilege(c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                           OR has_table_privilege(c.oid, 'DELETE,TRUNCATE,TRIGGER')
+                      ELSE EXISTS (SELECT FROM pg_catalog.pg_attribute a
+                                   WHERE a.attrelid=c.oid AND a.attname='tenant_id' AND NOT a.attisdropped)
+                           AND (NOT row_security_active(c.oid) OR NOT c.relforcerowsecurity
+                                OR has_table_privilege(c.oid, 'TRUNCATE'))
+                      END
+                ORDER BY c.relname
+                """, String.class);
+        if (!unsafe.isEmpty()) {
+            throw new IllegalStateException("Unsafe tenant table protection or credential grants on " + unsafe);
+        }
+        log.info("Verified aavsar_runtime, tenant table protection and credential restrictions");
     }
 }

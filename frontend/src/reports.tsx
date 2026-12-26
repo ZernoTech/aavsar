@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 
+import { Profit, type ProfitData } from "./operating";
 import { Analytics, type AnalyticsData } from "./analytics";
 import { downloadReport } from "./reportExport";
 export type Report = AnalyticsData & {
+  operating?: ProfitData;
   days: number;
   events: {
     id: string;
@@ -214,6 +216,7 @@ export function Reports({
             ))}
           </div>
           <Analytics data={result} reload={() => setRange({ ...range })} />
+          {result.operating && <Profit data={result.operating} />}
           <h2>Collections & balances</h2>
           <p>
             Collections use the receipt payment date, including advances and

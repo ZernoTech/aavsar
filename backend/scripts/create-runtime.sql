@@ -1,4 +1,4 @@
--- Run once with psql as the local administrator after V23.
+-- Run once with psql as the local administrator after V24.
 \set ON_ERROR_STOP on
 BEGIN;
 DO $$
@@ -34,6 +34,7 @@ GRANT SELECT ON role_edits,task_events TO aavsar_runtime;
 GRANT UPDATE(team,stock,collections,archived,bookings,quotations) ON business_roles TO aavsar_runtime;
 GRANT UPDATE(manage_stages) ON business_roles TO aavsar_runtime;
 GRANT EXECUTE ON FUNCTION public.employee_advance(uuid,uuid,uuid,uuid,text) TO aavsar_runtime;
+GRANT SELECT,INSERT,UPDATE(stop_before,changed_by,changed_at) ON operating_expenses TO aavsar_runtime;
 GRANT SELECT,INSERT ON event_expenses TO aavsar_runtime;
 GRANT SELECT,INSERT ON business_roles TO aavsar_runtime;
 GRANT SELECT ON staff_session_events TO aavsar_runtime;

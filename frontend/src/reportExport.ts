@@ -117,6 +117,29 @@ export function downloadReport(
     dataset("Monthly", r.trend),
     dataset("Conversion", r.conversion),
     dataset("Direct costs", r.costs),
+    dataset(
+      "Profit and loss",
+      (r.operating?.statements ?? []).map((s) => ({
+        currency: s.currency,
+        closed_sales: s.sales,
+        recorded_direct_cost: s.direct,
+        events_missing_costs: s.missing,
+        contribution: s.contribution,
+        operating_expenses_including_schedules: s.overhead,
+        operating_result: s.profit,
+      })),
+    ),
+    dataset(
+      "Overhead",
+      Object.entries(r.operating?.categories ?? {}).flatMap(
+        ([currency, values]) =>
+          Object.entries(values).map(([category, amount]) => ({
+            currency,
+            category,
+            amount,
+          })),
+      ),
+    ),
     dataset("Totals", r.totals),
     dataset("Payments", r.collections),
     dataset("Events", r.events),

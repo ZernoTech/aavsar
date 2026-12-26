@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfEnvironmentVariable(named="AAVSAR_TEST_FIXTURES", matches="true")
 class OwnerFlowTests {
     @Value("${local.server.port}") int port;
+    String previousRent;
     String otherStaff,otherRole,otherBooking,foreignExpense;
     HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
     JsonMapper json = new JsonMapper();
@@ -467,6 +468,8 @@ class OwnerFlowTests {
             assertTrue(row.has("offered_total"));
             assertFalse(row.has("snapshot")||row.has("internal_note")||row.has("phone"));
         }
+        api("GET","/bookings/operating?from=2027-04-01&to=2027-04-30",null,403);
+        api("POST","/bookings/operating","{}",403);
         api("GET","/bookings/expenses",null,403);
         api("PUT",path+"/expenses","{}",403);
         api("GET","/quotes/"+remaining,null,403);
@@ -549,6 +552,7 @@ class OwnerFlowTests {
         String april=reports+"2027-04-01&to=2027-05-31";
         var analytics=json.readTree(api("GET",april,null,200));
         assertTrue(analytics.get("costs").get(0).get("direct_cost").isNull());
+        assertTrue(analytics.get("operating").get("statements").get(0).get("profit").isNull());
         assertEquals(2,analytics.get("trend").size());
         assertEquals(500,analytics.get("trend").get(0).get("sales").asInt());
         assertEquals(0,analytics.get("trend").get(1).get("sales").asInt());
@@ -583,6 +587,35 @@ class OwnerFlowTests {
         assertEquals(125.25,savedLines.get(0).get("previous_total").asDouble());
         assertEquals(369.5,json.readTree(api("GET",april,null,200)).get("costs").get(0).get("contribution").asDouble());
         assertEquals(1,json.readTree(api("GET","/bookings/expenses",null,200)).size());
+        String op="/bookings/operating";
+        String periodOp=op+"?from=2027-01-01&to=2027-04-30";
+        assertTrue(json.readTree(api("GET",periodOp,null,200)).get("register").isEmpty());
+        if(previousRent!=null)api("PUT",op+"/"+previousRent+"/stop?effective=2027-02-01","{}",409);
+        previousRent=UUID.randomUUID().toString();
+        String currency=costed.get("currency").asString();
+        String rent="""
+            {"id":"%s","category":"Rent","description":"Premises","payee":"","currency":"%s","amount":100,
+             "first":"2027-01-31","frequency":"Monthly","last":"2027-04-30"}
+            """.formatted(previousRent,currency);
+        api("POST",op,rent.replace(":100",":-1"),400);
+        api("POST",op,rent,200);
+        api("POST",op,rent,409);
+        var statement=json.readTree(api("GET",periodOp,null,200));
+        assertEquals(4,statement.get("rows").size());
+        assertEquals("2027-02-28",statement.get("rows").get(2).get("date").asString());
+        assertEquals("2027-03-31",statement.get("rows").get(1).get("date").asString());
+        assertEquals(-30.5,statement.get("statements").get(0).get("profit").asDouble());
+        String stop=op+"/"+previousRent+"/stop?effective=2027-04-01";
+        api("PUT",stop,"{}",200);
+        api("PUT",stop,"{}",409);
+        String once=rent.replace(previousRent,UUID.randomUUID().toString()).replace("2027-01-31","2027-04-01")
+            .replace("Monthly","Once").replace("\"2027-04-30\"","null");
+        api("POST",op,once,200);
+        api("POST",op,once.replace("Once","Yearly").replace("2027-04-01","2026-04-01")
+            .replace(currency,currency.equals("USD")?"INR":"USD").replaceFirst("[a-f0-9-]{36}",UUID.randomUUID().toString()),200);
+        var totals=json.readTree(api("GET",april,null,200)).get("operating").get("statements");
+        assertEquals(2,totals.size());
+        for(var t:totals)assertEquals(currency.equals(t.get("currency").asString())?269.5:-100.0,t.get("profit").asDouble());
         var todayIST=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
         var funnel=json.readTree(api("GET",reports+todayIST+"&to="+todayIST,null,200)).get("conversion");
         int conversions=0;

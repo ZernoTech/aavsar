@@ -130,7 +130,7 @@ The register has no edit, correction, reversal or refund workflow yet. Avoid ent
 3. Enquiry conversion uses the date the enquiry was first recorded in IST. A non-cancelled booking counts once even with multiple spaces or a later event date. Subsequent cancellations can change the result.
 4. In Event contribution, select dates containing the start of a closed event. Enter the total direct cost in the quotation currency, including any attributable supplies or labour, then confirm. Stock estimates are not added automatically. Leave unknown costs blank. Zero means a verified zero cost.
 5. Contribution is agreed value less direct cost, before overhead. Rankings group the complete space combination and linked package combination separately. Do not add the two rankings together. Manually typed quote lines have no package link.
-6. Excel downloads ten sheets. CSV uses Report, Record, Field and Value columns. Both contain the full period data, including both trend measures. Outstanding only filters the on-screen and printed register.
+6. Excel downloads twelve sheets including Profit and loss and Overhead. CSV uses Report, Record, Field and Value columns. Both contain the full period data, including both trend measures. Outstanding only filters the on-screen and printed register.
 
 ### Choosing equipment
 

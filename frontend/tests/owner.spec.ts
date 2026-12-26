@@ -755,6 +755,62 @@ for (const width of [1366, 390]) {
       .getByRole("navigation")
       .getByText("Expenses", { exact: true })
       .click();
+    let overhead: any = null;
+    await page.route("**/api/bookings/operating**", (r) => {
+      const req = r.request();
+      if (req.method() === "POST") {
+        overhead = req.postDataJSON();
+        return r.fulfill({ status: 200 });
+      }
+      if (req.method() === "PUT") {
+        overhead.stop = "2027-04-01";
+        return r.fulfill({ status: 200 });
+      }
+      const active = overhead && !overhead.stop;
+      return r.fulfill({
+        json: {
+          rows: active ? [{ ...overhead, date: overhead.first }] : [],
+          register: overhead ? [overhead] : [],
+          statements: [
+            {
+              currency: "INR",
+              sales: 90000,
+              direct: 30000,
+              missing: 0,
+              overhead: active ? 15000 : 0,
+              contribution: 60000,
+              profit: active ? 45000 : 60000,
+            },
+          ],
+          categories: active ? { INR: { Rent: 15000 } } : {},
+        },
+      });
+    });
+    await page
+      .getByRole("button", { name: "Operating expenses", exact: true })
+      .click();
+    await page.getByLabel("Description", { exact: true }).fill("Venue rent");
+    await page.getByLabel("Amount per occurrence").fill("15000");
+    await page
+      .getByRole("combobox", { name: "Repeat" })
+      .selectOption("Monthly");
+    await page.getByLabel("First expense date").fill("2027-04-01");
+    page.once("dialog", (d) => d.accept());
+    await page.getByText("Save operating expense").click();
+    await expect(page.locator(".profit .result")).toContainText("45,000.00");
+    expect(overhead.frequency).toBe("Monthly");
+    expect(overhead.last).toBeNull();
+    await page.getByText(/Expense register & recurring/).click();
+    await page.getByLabel("First date to exclude").fill("2027-04-01");
+    page.once("dialog", (d) => d.accept());
+    await page.getByText("Stop schedule").click();
+    await expect(page.locator(".profit .result")).toContainText("60,000.00");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page
+      .getByRole("button", { name: "Event expenses", exact: true })
+      .click();
     await page.getByText("Itemise expenses").click();
     await page.getByLabel("Amount (INR)").fill("10000");
     await page.getByText("+ Add expense").click();

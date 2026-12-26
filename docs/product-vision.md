@@ -38,6 +38,9 @@ ZERNO Technologies administers the platform separately from business operations.
 
 ## Implications for the existing implementation
 
+ZERNO will sell hosted access to independent businesses. Develop and test locally first. Before onboarding paying customers, verify isolation with two businesses, rehearse migrations and backup restoration in staging, and configure HTTPS, secrets and monitoring. Treat business subscriptions separately from each venue's event ledger. Keep demonstration records out of customer accounts.
+
+
 - Extend the existing hall model to cover bookable spaces while preserving saved hall records, capacities, time slots and package prices.
 - Rental slots are pricing templates. A full-day rate can coexist with shorter rates. Check actual reservations across dates, including overnight intervals, for each selected space.
 - Keep the agreed quotation and payment history linked to the event even when catalogue prices change. Track the platform subscription and 30-day trial separately from customer payments.
