@@ -719,6 +719,60 @@ for (const width of [1366, 390]) {
       custom = [{ ...r.request().postDataJSON(), code: "custom1" }];
       return r.fulfill({ status: 200 });
     });
+    let lines: any[] = [];
+    await page.route("**/api/bookings/expenses", (r) =>
+      r.fulfill({
+        json: [
+          {
+            id: "e1",
+            customer: "Sample guest",
+            event_name: "Reception",
+            event_date: "2027-04-12",
+            sales: 90000,
+            direct_cost: 30000,
+            cost_revision: 1,
+            currency: "INR",
+            itemised: false,
+          },
+        ],
+      }),
+    );
+    await page.route("**/api/bookings/e1/expenses", (r) => {
+      if (r.request().method() === "PUT") {
+        const body = r.request().postDataJSON();
+        expect(body.revision).toBe(1);
+        lines = body.lines.map((l: any) => ({
+          ...l,
+          revision: 2,
+          previous_total: 30000,
+          recorded_at: "2027-04-12T10:30:00Z",
+          recorded_by: "owner1",
+        }));
+      }
+      return r.fulfill({ json: lines });
+    });
+    await page
+      .getByRole("navigation")
+      .getByText("Expenses", { exact: true })
+      .click();
+    await page.getByText("Itemise expenses").click();
+    await page.getByLabel("Amount (INR)").fill("10000");
+    await page.getByText("+ Add expense").click();
+    await page
+      .getByRole("combobox", { name: "Category for expense 2" })
+      .selectOption("Utilities");
+    await page.getByLabel("Amount (INR)").last().fill("20000");
+    await expect(
+      page.getByText(/Contribution before overhead.*60,000/),
+    ).toBeVisible();
+    page.once("dialog", (d) => d.accept());
+    await page.getByText("Save expenses").click();
+    await expect(page.getByText(/Expenses saved/)).toBeVisible();
+    await page.getByText("Expense history").click();
+    await expect(page.getByText(/Revision 2.*30,000/)).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
     let teamRole = "STAFF",
       ended = false;
     await page.route("**/api/bookings/staff/a1/sign-out", (r) => {

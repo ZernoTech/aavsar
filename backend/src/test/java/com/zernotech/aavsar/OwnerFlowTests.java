@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfEnvironmentVariable(named="AAVSAR_TEST_FIXTURES", matches="true")
 class OwnerFlowTests {
     @Value("${local.server.port}") int port;
-    String otherStaff,otherRole,otherBooking;
+    String otherStaff,otherRole,otherBooking,foreignExpense;
     HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
     JsonMapper json = new JsonMapper();
 
@@ -467,6 +467,8 @@ class OwnerFlowTests {
             assertTrue(row.has("offered_total"));
             assertFalse(row.has("snapshot")||row.has("internal_note")||row.has("phone"));
         }
+        api("GET","/bookings/expenses",null,403);
+        api("PUT",path+"/expenses","{}",403);
         api("GET","/quotes/"+remaining,null,403);
         api("GET","/bookings",null,403);
         client=ownerClient;
@@ -558,6 +560,29 @@ class OwnerFlowTests {
         api("PUT",path+"/cost",costBody,409);
         analytics=json.readTree(api("GET",april,null,200));
         assertEquals(374.75,analytics.get("costs").get(0).get("contribution").asDouble());
+        String sheet="""
+            {"revision":1,"lines":[
+            {"date":"2027-04-12","category":"Labour","payee":"Crew","description":"Setup","amount":100},
+            {"date":"2027-04-13","category":"Transport","payee":"","description":"Pickup","amount":25.25}]}
+            """;
+        if(foreignExpense!=null) {
+            assertTrue(json.readTree(api("GET",foreignExpense,null,200)).isEmpty());
+            api("PUT",foreignExpense,sheet,404);
+        }
+        foreignExpense=path+"/expenses";
+        api("PUT",foreignExpense,sheet.replace("25.25","-1"),400);
+        api("PUT",foreignExpense,sheet,200);
+        api("PUT",foreignExpense,sheet,409);
+        api("PUT",path+"/cost","{\"amount\":10,\"revision\":2}",409);
+        var costed=json.readTree(api("GET",april,null,200)).get("costs").get(0);
+        assertEquals(374.75,costed.get("contribution").asDouble());
+        assertTrue(costed.get("itemised").asBoolean());
+        api("PUT",foreignExpense,sheet.replace(":1,",":2,").replace("25.25","30.50"),200);
+        var savedLines=json.readTree(api("GET",foreignExpense,null,200));
+        assertEquals(4,savedLines.size());
+        assertEquals(125.25,savedLines.get(0).get("previous_total").asDouble());
+        assertEquals(369.5,json.readTree(api("GET",april,null,200)).get("costs").get(0).get("contribution").asDouble());
+        assertEquals(1,json.readTree(api("GET","/bookings/expenses",null,200)).size());
         var todayIST=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
         var funnel=json.readTree(api("GET",reports+todayIST+"&to="+todayIST,null,200)).get("conversion");
         int conversions=0;

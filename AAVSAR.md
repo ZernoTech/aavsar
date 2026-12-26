@@ -4,7 +4,7 @@
 
 Aavsar helps a venue team handle an event from the first enquiry through payment, equipment return and closeout. Customers can continue to negotiate and pay offline. Owners use the management dashboard. Employees sign in to a smaller workspace that reflects their permissions.
 
-**Scope of this edition.** This guide covers the local workspace through Flyway V22. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
+**Scope of this edition.** This guide covers the local workspace through Flyway V23. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
 
 | What you want to do | Start here |
 |---|---|
@@ -238,6 +238,17 @@ In a test business, assign “Arrange 100 chairs” to a helper. Sign in separat
 
 As owner, open **Staff → Task board**, select the helper, choose **All** and refresh. Expand **Task history**. The helper remains assigned and the floor manager appears as the person who completed the work. Use **Reopen task** while the booking is Confirmed or Preparing, then repeat the completion. Both actions should appear with actor and time. Earlier completions from before V20 have no attributable actor.
 
+## Event expenses
+
+1. As owner, open **Expenses** and search by customer, event, booking ID or date. Choose a closed event with an agreed quotation. The expense currency follows the quotation.
+2. Select **Itemise expenses**. Review the existing direct cost first. A combined total has no known line items, so enter its full breakdown once. Never enter the original total as an extra expense.
+3. Enter a category, expense date and positive amount for each item. Verify the date, which defaults to the event start. Add optional payee and description details. Use **+ Add expense** for additional lines, up to 100 per revision.
+4. Check category totals and contribution before overhead. For a test event with sales of ₹90,000 and existing costs of ₹30,000, lines totalling ₹30,000 preserve the ₹60,000 contribution.
+5. Select **Save expenses** and confirm replacement of the combined total. Use **Review expenses** to correct the breakdown later. **Expense history** preserves earlier itemised revisions, the previous total, owner ID and save time.
+6. Run Reports for the event start date. Itemised totals feed Event contribution. The old single-cost field is disabled for that event. Expense dates document when costs occurred. The contribution report still follows event start dates.
+
+Saving a breakdown records costs only. It does not pay vendors or change customer receipts. Operating overhead, vendor balances and net profit reporting are separate future work.
+
 ## Reports and reconciliation
 
 Use **Overview** for daily operations and **Reports** for a period of up to 366 inclusive days. Keep currencies separate.
@@ -290,6 +301,7 @@ Flyway versions cover database changes. Frontend work and the pitch deck are tra
 | V20 | Shared role editing, archival and task history |
 | V21 | Separate employee views for bookings and quotation totals |
 | V22 | Optional staff permission to start preparation, start and complete an event, with employee attribution |
+| V23 | Owner-managed itemised direct expenses and event cost revision history |
 
 A customer can have many enquiries. Each enquiry can have multiple quote revisions and at most one accepted quote. Payments link to the agreed quotation. Bookings link to enquiries, reserved spaces, stage history, tasks and stock allocations. Staff access links a worker to the business and their effective role. Preserve tenant keys across joins, reports and exports.
 

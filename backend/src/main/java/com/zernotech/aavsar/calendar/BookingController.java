@@ -63,9 +63,65 @@ public class BookingController {
         lock(principal,id,"Closed");
         require(db.update("""
             update bookings b set direct_cost=?,cost_revision=cost_revision+1
-            where b.id=? and b.cost_revision=? and exists(
+            where b.id=? and b.cost_revision=?
+                and not exists(select from event_expenses x where x.tenant_id=b.tenant_id and x.booking_id=b.id)
+                and exists(
                 select from quotations q where q.enquiry_id=b.enquiry_id and q.accepted_at is not null)
             """,cost.amount(),id,cost.revision())==1);
+    }
+
+    enum Category { Labour, Utilities, Decoration, Cleaning, Transport, Supplies, EquipmentRental, Catering, Other }
+    record ExpenseLine(@NotNull LocalDate date,@NotNull Category category,
+                       @NotNull @Size(max=100) String payee,@NotNull @Size(max=200) String description,
+                       @NotNull @Positive @Digits(integer=14,fraction=2) BigDecimal amount) {}
+    record Expenses(@NotNull @Min(0) Integer revision,@NotEmpty @Size(max=100) List<@NotNull @Valid ExpenseLine> lines) {}
+
+    @GetMapping("/expenses")
+    public List<Map<String,Object>> costedBookings(Principal principal) {
+        authorize(principal);
+        return db.queryForList("""
+            select b.id,b.event_name,c.name as customer,to_char(b.starts,'YYYY-MM-DD') as event_date,
+                   q.currency,q.offered_total as sales,b.direct_cost,b.cost_revision,
+                   exists(select from event_expenses x where x.booking_id=b.id and x.tenant_id=b.tenant_id) as itemised
+            from bookings b join enquiries e on e.tenant_id=b.tenant_id and e.id=b.enquiry_id
+            join customers c on c.tenant_id=e.tenant_id and c.id=e.customer_id
+            join quotations q on q.tenant_id=b.tenant_id and q.enquiry_id=b.enquiry_id and q.accepted_at is not null
+            where b.stage='Closed' order by b.starts desc,b.id
+            """);
+    }
+
+    @GetMapping("/{id}/expenses")
+    public List<Map<String,Object>> expenseHistory(Principal principal,@PathVariable UUID id) {
+        authorize(principal);
+        return db.queryForList("""
+            select revision,to_char(incurred_on,'YYYY-MM-DD') as date,replace(category,' ','') as category,
+                   payee,description,amount,previous_total,recorded_at,recorded_by
+            from event_expenses where booking_id=? order by revision desc,line_no
+            """,id);
+    }
+
+    @PutMapping("/{id}/expenses")
+    public void saveExpenses(Principal principal,@PathVariable UUID id,@Valid @RequestBody Expenses form) {
+        lock(principal,id,"Closed");
+        BigDecimal total=form.lines().stream().map(ExpenseLine::amount).reduce(BigDecimal.ZERO,BigDecimal::add);
+        if(total.compareTo(new BigDecimal("100000000000000"))>=0 ||
+                form.lines().stream().anyMatch(x->x.date().getYear()<1 || x.date().getYear()>9999))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var previous=db.queryForObject("select direct_cost from bookings where id=?",BigDecimal.class,id);
+        require(db.update("""
+            update bookings b set direct_cost=?,cost_revision=cost_revision+1
+            where b.id=? and b.cost_revision=? and exists(
+                select from quotations q where q.tenant_id=b.tenant_id and q.enquiry_id=b.enquiry_id and q.accepted_at is not null)
+            """,total,id,form.revision())==1);
+        int line=0;
+        for(var x:form.lines()) {
+            db.update("""
+                insert into event_expenses(booking_id,revision,line_no,incurred_on,category,payee,description,amount,previous_total)
+                values (?,?,?,?,?,?,?,?,?)
+                """,id,form.revision()+1,++line,x.date(),
+                x.category()==Category.EquipmentRental?"Equipment rental":x.category().name(),
+                x.payee().strip(),x.description().strip(),x.amount(),previous);
+        }
     }
 
     @GetMapping("/reports")
@@ -124,6 +180,7 @@ public class BookingController {
         result.put("costs",db.queryForList("""
             select b.id,b.event_name,to_char(b.starts,'YYYY-MM-DD') as event_date,q.currency,
                 q.offered_total as sales,b.direct_cost,b.cost_revision,q.offered_total-b.direct_cost as contribution,
+                exists(select from event_expenses x where x.tenant_id=b.tenant_id and x.booking_id=b.id) as itemised,
                 (select string_agg(v.name||' / '||h.name,' + ' order by h.id)
                     from booking_spaces bs join halls h on h.id=bs.hall_id join venues v on v.id=h.venue_id
                     where bs.booking_id=b.id) as spaces,

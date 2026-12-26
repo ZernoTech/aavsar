@@ -1433,3 +1433,36 @@ dd {
 .roleMatrix thead {
   background: #edf5ef;
 }
+
+.expenseFields {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.expenses {
+  overflow-wrap: anywhere;
+}
+.expenseGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+.expenseGrid label {
+  min-width: 0;
+}
+.expenseGrid input,
+.expenseGrid select {
+  width: 100%;
+  min-width: 0;
+}
+.expenses summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+@media (min-width: 901px) {
+  .shell > aside {
+    overflow-y: auto;
+  }
+}

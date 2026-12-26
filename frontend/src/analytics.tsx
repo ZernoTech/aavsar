@@ -18,6 +18,7 @@ type Cost = {
   sales: number;
   direct_cost: number | null;
   cost_revision: number;
+  itemised?: boolean;
   contribution: number | null;
 };
 export type AnalyticsData = {
@@ -295,21 +296,25 @@ export function Analytics({
                     ? "pending"
                     : amount(row.contribution)}
                 </p>
-                <form className="tools" onSubmit={(e) => save(e, row)}>
-                  <label>
-                    Direct cost ({currency})
-                    <input
-                      required
-                      type="number"
-                      name="cost"
-                      min="0"
-                      max="99999999999999.99"
-                      step="0.01"
-                      defaultValue={row.direct_cost ?? ""}
-                    />
-                  </label>
-                  <button disabled={busy}>Save cost</button>
-                </form>
+                {row.itemised ? (
+                  <p>Itemised cost · Edit under Expenses</p>
+                ) : (
+                  <form className="tools" onSubmit={(e) => save(e, row)}>
+                    <label>
+                      Direct cost ({currency})
+                      <input
+                        required
+                        type="number"
+                        name="cost"
+                        min="0"
+                        max="99999999999999.99"
+                        step="0.01"
+                        defaultValue={row.direct_cost ?? ""}
+                      />
+                    </label>
+                    <button disabled={busy}>Save cost</button>
+                  </form>
+                )}
               </div>
             ))}
           </article>
