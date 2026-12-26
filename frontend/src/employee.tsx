@@ -7,6 +7,28 @@ export type EmployeeProfile = {
   role_code: Role;
   role_name?: string;
   team?: boolean;
+  bookings?:
+    | {
+        id: string;
+        event_name: string;
+        starts: string;
+        ends: string;
+        guests: number;
+        stage: string;
+        spaces: string;
+      }[]
+    | null;
+  quotations?:
+    | {
+        id: string;
+        event_name: string;
+        revision: number;
+        issued: string;
+        currency: string;
+        offered_total: number;
+        accepted: boolean;
+      }[]
+    | null;
   stock?:
     { name: string; unit: string; usable: number; issued: number }[] | null;
   collections?:
@@ -85,6 +107,50 @@ export function Employee({
         workspace
       </small>
       <h1>{profile.name}</h1>
+      {profile.bookings && (
+        <details className="card" open>
+          <summary>Active bookings · {profile.bookings.length}</summary>
+          <p>Read only · Times in IST</p>
+          {!profile.bookings.length && <p>No active bookings.</p>}
+          {profile.bookings.map((b) => (
+            <article key={b.id}>
+              <h3>
+                {b.event_name} · {b.stage}
+              </h3>
+              <p>
+                {b.starts} → {b.ends}
+              </p>
+              <p>
+                {b.spaces} · {b.guests} guests
+              </p>
+            </article>
+          ))}
+        </details>
+      )}
+      {profile.quotations && (
+        <details className="card" open>
+          <summary>Quotation totals · {profile.quotations.length}</summary>
+          <p>Read only · Latest revision for up to 50 recent enquiries · IST</p>
+          {!profile.quotations.length && <p>No quotations yet.</p>}
+          {profile.quotations.map((q) => (
+            <article key={q.id}>
+              <h3>
+                {q.event_name} · Revision {q.revision}
+              </h3>
+              <p>
+                {q.issued} · {q.accepted ? "Accepted" : "Not accepted"}
+              </p>
+              <strong>
+                {q.currency}{" "}
+                {Number(q.offered_total).toLocaleString("en-IN", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </strong>
+            </article>
+          ))}
+        </details>
+      )}
       {profile.stock && (
         <section className="card">
           <h2>Stock overview</h2>

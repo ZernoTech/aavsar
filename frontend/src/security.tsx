@@ -45,6 +45,8 @@ type RecordSet = {
     team: boolean;
     stock: boolean;
     collections: boolean;
+    bookings: boolean;
+    quotations: boolean;
   }[];
   activity: {
     staff_id: string;
@@ -79,6 +81,8 @@ export function Security({
           : "View and complete assigned tasks.",
         c.stock && "View stock counts.",
         c.collections && "View month-to-date collections.",
+        c.bookings && "View active bookings.",
+        c.quotations && "View quotation totals.",
       ]
         .filter(Boolean)
         .join(" "),
@@ -98,13 +102,23 @@ export function Security({
           team: f.has("team"),
           stock: f.has("stock"),
           collections: f.has("collections"),
+          bookings: f.has("bookings"),
+          quotations: f.has("quotations"),
         }
-      : { team: c.team, stock: c.stock, collections: c.collections };
+      : {
+          team: c.team,
+          stock: c.stock,
+          collections: c.collections,
+          bookings: c.bookings,
+          quotations: c.quotations,
+        };
     const affected = data?.members.filter((m) => m.role === c.code).length ?? 0;
     const summary = [
       flags.team ? "Team tasks" : "Own tasks",
       flags.stock ? "Stock visible" : "Stock hidden",
       flags.collections ? "Collections visible" : "Collections hidden",
+      flags.bookings ? "Bookings visible" : "Bookings hidden",
+      flags.quotations ? "Quotation totals visible" : "Quotation totals hidden",
     ].join(" · ");
     if (
       !window.confirm(
@@ -159,6 +173,8 @@ export function Security({
           team: fields.has("team"),
           stock: fields.has("stock"),
           collections: fields.has("collections"),
+          bookings: fields.has("bookings"),
+          quotations: fields.has("quotations"),
         }),
       });
       if (res.status === 409) return report("That role name is already taken.");
@@ -318,6 +334,8 @@ export function Security({
             team: "View and complete team tasks",
             stock: "View stock counts",
             collections: "View monthly collection totals",
+            bookings: "View active bookings and spaces",
+            quotations: "View quotation totals and acceptance status",
           }).map(([key, label]) => (
             <label
               key={key}
@@ -347,7 +365,9 @@ export function Security({
         <summary>Compare role permissions</summary>
         <p>
           Everyone can complete assigned tasks. Team access includes tasks
-          assigned to others. Stock and collections are read-only.
+          assigned to others. Bookings, quotation totals, stock and collections
+          are read-only. Quotation access includes prices even when collections
+          are hidden.
         </p>
         <div style={{ overflowX: "auto" }}>
           <table className="roleMatrix">
@@ -357,17 +377,21 @@ export function Security({
                 <th scope="col">Team tasks</th>
                 <th scope="col">Stock counts</th>
                 <th scope="col">Monthly collections</th>
+                <th scope="col">Active bookings</th>
+                <th scope="col">Quotation totals</th>
               </tr>
             </thead>
             <tbody>
               {activeRoles.map(([key, r]) => {
                 const c = data?.custom?.find((x) => x.code === key);
                 const flags = c
-                  ? [c.team, c.stock, c.collections]
+                  ? [c.team, c.stock, c.collections, c.bookings, c.quotations]
                   : [
                       key === "EVENT_MANAGER",
                       key === "STOCK_VIEWER",
                       key === "ACCOUNTS_VIEWER",
+                      false,
+                      false,
                     ];
                 return (
                   <tr key={key}>
@@ -408,7 +432,15 @@ export function Security({
                     {assigned.map((m) => m.name).join(", ") ||
                       "No employees assigned"}
                   </p>
-                  {(["team", "stock", "collections"] as const).map((key) => (
+                  {(
+                    [
+                      "team",
+                      "stock",
+                      "collections",
+                      "bookings",
+                      "quotations",
+                    ] as const
+                  ).map((key) => (
                     <label key={key}>
                       <input
                         name={key}
@@ -420,6 +452,9 @@ export function Security({
                           team: "View and complete team tasks",
                           stock: "View stock counts",
                           collections: "View monthly collection totals",
+                          bookings: "View active bookings and spaces",
+                          quotations:
+                            "View quotation totals and acceptance status",
                         }[key]
                       }
                     </label>

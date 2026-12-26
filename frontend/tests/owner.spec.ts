@@ -779,6 +779,10 @@ for (const width of [1366, 390]) {
     await page.getByText("Edit Floor lead", { exact: false }).click();
     await page
       .locator(".permissionEditor")
+      .getByLabel("View active bookings and spaces")
+      .check();
+    await page
+      .locator(".permissionEditor")
       .getByLabel("View stock counts")
       .uncheck();
     page.once("dialog", (d) => d.accept());
@@ -788,7 +792,7 @@ for (const width of [1366, 390]) {
     await page.getByText("Compare role permissions").click();
     await expect(
       page.getByRole("row", { name: /Floor lead/ }).getByRole("cell"),
-    ).toHaveText(["Yes", "No", "No"]);
+    ).toHaveText(["Yes", "No", "No", "Yes", "No"]);
     await page.getByText("Employee sign-in activity").click();
     await expect(page.getByText("Signed out by owner #owner1")).toBeVisible();
     expect(
@@ -883,4 +887,58 @@ for (const role of ["EVENT_MANAGER", "STOCK_VIEWER", "ACCOUNTS_VIEWER"]) {
     ).toBeVisible();
     await expect(page.getByRole("navigation")).toHaveCount(0);
   });
+}
+for (const schedule of [true, false]) {
+  test(
+    schedule ? "Booking schedule only" : "Quote totals only",
+    async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.route("**/api/auth/me", (r) =>
+        r.fulfill({
+          json: {
+            id: "s",
+            name: "Employee",
+            business_name: "Venue",
+            role_code: "custom",
+            role_name: "Coordinator",
+            tasks: [],
+            bookings: schedule
+              ? [
+                  {
+                    id: "b",
+                    event_name: "Reception",
+                    stage: "Preparing",
+                    guests: 250,
+                    starts: "2027-04-12 09:00",
+                    ends: "2027-04-14 01:00",
+                    spaces: "Hall, Lawn",
+                  },
+                ]
+              : null,
+            quotations: schedule
+              ? null
+              : [
+                  {
+                    id: "q",
+                    event_name: "Reception",
+                    revision: 2,
+                    issued: "2027-01-01 10:00",
+                    currency: "INR",
+                    offered_total: 25000,
+                    accepted: true,
+                  },
+                ],
+          },
+        }),
+      );
+      await page.goto("/");
+      await expect(
+        page.getByText(schedule ? /Hall, Lawn/ : /INR 25,000.00/),
+      ).toBeVisible();
+      await expect(
+        page.getByText(schedule ? /Quotation totals/ : /Active bookings · 1/),
+      ).toHaveCount(0);
+      await expect(page.getByText("Collections this month")).toHaveCount(0);
+    },
+  );
 }

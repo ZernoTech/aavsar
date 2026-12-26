@@ -399,7 +399,7 @@ class OwnerFlowTests {
         client=ownerClient;
         assertEquals(4,json.readTree(api("GET","/bookings/security",null,200)).get("history").size());
         String customBody="{\"name\":\"Floor lead\",\"team\":true,\"stock\":true,\"collections\":false}";
-        String editBody="{\"revision\":1,\"team\":true,\"stock\":false,\"collections\":false,\"archived\":false}";
+        String editBody="{\"revision\":1,\"team\":true,\"stock\":false,\"collections\":false,\"archived\":false,\"bookings\":true,\"quotations\":false}";
         if(otherRole!=null) {
             api("PUT",changeRole,change.formatted("STAFF",otherRole),409);
             api("PUT","/bookings/roles/"+otherRole,editBody,409);
@@ -418,6 +418,7 @@ class OwnerFlowTests {
         assertEquals("Floor lead",combined.get("role_name").asString());
         assertTrue(combined.get("stock").isArray());
         assertTrue(combined.get("collections").isNull());
+        assertTrue(combined.get("bookings").isNull() && combined.get("quotations").isNull());
         assertEquals(1,combined.get("tasks").size());
         api("POST","/bookings/roles",customBody,403);
         String editUrl="/bookings/roles/"+otherRole;
@@ -440,10 +441,31 @@ class OwnerFlowTests {
         client=employeeClient;
         call("me",null,403);
         call("login",credentials,204);
-        assertTrue(json.readTree(call("me",null,200).body()).get("stock").isNull());
+        var schedule=json.readTree(call("me",null,200).body());
+        assertTrue(schedule.get("stock").isNull() && schedule.get("quotations").isNull());
+        assertEquals(1,schedule.get("bookings").size());
+        var entry=schedule.get("bookings").get(0);
+        assertEquals(booked,entry.get("id").asString());
+        assertFalse(entry.has("phone")||entry.has("paid")||entry.has("agreed"));
+        assertTrue(entry.get("spaces").asString().contains(", "));
+        client=ownerClient;
+        String quoteOnly=editBody.replace(":1,",":2,").replace("bookings\":true","bookings\":false").replace("quotations\":false","quotations\":true");
+        api("PUT",editUrl,quoteOnly,200);
+        client=employeeClient;
+        call("me",null,403);
+        call("login",credentials,204);
+        var prices=json.readTree(call("me",null,200).body());
+        assertTrue(prices.get("bookings").isNull()&&prices.get("collections").isNull());
+        assertFalse(prices.get("quotations").isEmpty());
+        for(var row:prices.get("quotations")) {
+            assertTrue(row.has("offered_total"));
+            assertFalse(row.has("snapshot")||row.has("internal_note")||row.has("phone"));
+        }
+        api("GET","/quotes/"+remaining,null,403);
+        api("GET","/bookings",null,403);
         client=ownerClient;
         api("PUT",changeRole,change.formatted(otherRole,"STAFF"),200);
-        api("PUT",editUrl,editBody.replace(":1,",":2,").replace("archived\":false","archived\":true"),200);
+        api("PUT",editUrl,editBody.replace(":1,",":3,").replace("archived\":false","archived\":true"),200);
         api("PUT",changeRole,change.formatted("STAFF",otherRole),409);
         api("POST",access+"revoke","{}",200);
         client=employeeClient;

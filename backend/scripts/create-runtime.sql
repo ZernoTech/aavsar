@@ -1,4 +1,4 @@
--- Run once with psql as the local administrator after V17.
+-- Run once with psql as the local administrator after V21.
 \set ON_ERROR_STOP on
 BEGIN;
 DO $$
@@ -31,7 +31,7 @@ GRANT EXECUTE ON FUNCTION public.staff_roles(),public.set_staff_role(uuid,text,t
     public.employee_workspace(uuid,uuid,uuid) TO aavsar_runtime;
 GRANT SELECT ON staff_role_history TO aavsar_runtime;
 GRANT SELECT ON role_edits,task_events TO aavsar_runtime;
-GRANT UPDATE(team,stock,collections,archived) ON business_roles TO aavsar_runtime;
+GRANT UPDATE(team,stock,collections,archived,bookings,quotations) ON business_roles TO aavsar_runtime;
 GRANT SELECT,INSERT ON business_roles TO aavsar_runtime;
 GRANT SELECT ON staff_session_events TO aavsar_runtime;
 GRANT EXECUTE ON FUNCTION public.record_staff_login(uuid,uuid,uuid),public.end_staff_sessions(uuid) TO aavsar_runtime;
