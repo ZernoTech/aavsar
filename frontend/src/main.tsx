@@ -2,7 +2,8 @@ import { Calendar } from "./calendar";
 import { Bookings } from "./bookings";
 import { Inventory } from "./inventoryPanel";
 import { Staff } from "./staff";
-import { ContactRound, Boxes, ClipboardList } from "lucide-react";
+import { Reports } from "./reports";
+import { ChartColumn, ContactRound, Boxes, ClipboardList } from "lucide-react";
 import { Venues, VenueSummary, useInventory } from "./venues";
 import { Contacts } from "./contacts";
 import { UsersRound } from "lucide-react";
@@ -220,6 +221,7 @@ const pages = [
   "Bookings",
   "Inventory",
   "Staff",
+  "Reports",
   "Account",
 ];
 const icons = [
@@ -230,6 +232,7 @@ const icons = [
   ClipboardList,
   Boxes,
   ContactRound,
+  ChartColumn,
   CircleUserRound,
 ];
 function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
@@ -293,7 +296,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
       <main className="content">
         <header>
           <h2>{pages[page]}</h2>
-          <button onClick={() => nav(7)} className="profile">
+          <button onClick={() => nav(8)} className="profile">
             <span>{initials}</span>Owner
           </button>
         </header>
@@ -357,7 +360,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                     <CalendarDays /> {days ? "Ends" : "Ended"}{" "}
                     {date(owner.trial_ends_at)}
                   </p>
-                  <button onClick={() => nav(7)}>
+                  <button onClick={() => nav(8)}>
                     View account <ArrowRight />
                   </button>
                 </section>
@@ -407,6 +410,15 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
             />
           )}
           {page === 7 && (
+            <Reports
+              business={owner.name}
+              view={(id) => {
+                nav(4);
+                setBookingId(id);
+              }}
+            />
+          )}
+          {page === 8 && (
             <section className="card single">
               <small>BUSINESS ACCOUNT</small>
               <h2>{owner.name}</h2>

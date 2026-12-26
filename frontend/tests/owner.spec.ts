@@ -504,6 +504,79 @@ for (const width of [1366, 390]) {
     await page.getByRole("combobox", { name: "Status" }).selectOption("Closed");
     await page.getByText("Save enquiry").click();
     await expect(page.locator(".record strong").first()).toHaveText("Closed");
+    await page.route("**/api/bookings/reports?**", (route) =>
+      route.fulfill({
+        json: {
+          days: 1,
+          events: [
+            {
+              id: "r",
+              stage: "Confirmed",
+              event_name: "Wedding",
+              spaces: "Rose Room",
+              starts: "2027-04-13 00:00",
+              ends: "2027-04-13 12:00",
+              guests: 250,
+              currency: "INR",
+              agreed: 60000,
+              balance: 40000,
+            },
+          ],
+          totals: [
+            {
+              currency: "INR",
+              collected: 20000,
+              agreed: 60000,
+              balance: 40000,
+            },
+          ],
+          collections: [
+            { method: "UPI", receipts: 1, amount: 20000, currency: "INR" },
+          ],
+          spaces: [
+            { venue: "Royal", name: "Rose Room", hours: 12, active: true },
+          ],
+          inventory: [
+            {
+              name: "Chair",
+              unit: "piece",
+              allocated: 12,
+              out: 12,
+              returned: 0,
+              damaged: 0,
+              missing: 0,
+              consumed: 0,
+            },
+          ],
+          team: [
+            {
+              person: "Anita",
+              code: "a1",
+              assigned: 3,
+              completed: 1,
+              overdue: 0,
+            },
+          ],
+        },
+      }),
+    );
+    await page.getByRole("navigation").getByText("Reports").click();
+    await page.getByLabel("Start date", { exact: true }).fill("2027-04-13");
+    await page.getByLabel("End date", { exact: true }).fill("2027-04-12");
+    await expect(page.getByText("Run report")).toBeDisabled();
+    await page.getByLabel("End date", { exact: true }).fill("2027-04-13");
+    await page.getByText("Run report").click();
+    await expect(page.getByText("50.0%", { exact: true })).toBeVisible();
+    await expect(page.getByText("33.3%", { exact: true })).toBeVisible();
+    await page.getByText("Outstanding only").click();
+    await expect(page.getByText("Due INR 40,000.00")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page.emulateMedia({ media: "print" });
+    await expect(page.getByText("Run report")).toBeHidden();
+    await expect(page.getByText("Due INR 40,000.00")).toBeVisible();
+    await page.emulateMedia({ media: "screen" });
     await page.getByRole("button", { name: "Account", exact: true }).click();
     await expect(page.getByText("owner@example.test")).toBeVisible();
     await page.getByText("Sign out").last().click();

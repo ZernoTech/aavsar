@@ -55,6 +55,72 @@ public class BookingController {
     @ResponseStatus(HttpStatus.CONFLICT)
     void duplicate() {}
 
+    @GetMapping("/reports")
+    @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Map<String,Object> reports(Principal principal, @RequestParam LocalDate from, @RequestParam LocalDate to) {
+        authorize(principal);
+        long days=java.time.temporal.ChronoUnit.DAYS.between(from,to)+1;
+        if (days<1 || days>366 || from.getYear()<1 || to.getYear()>9999)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var start=from.atStartOfDay();
+        var end=to.plusDays(1).atStartOfDay();
+        var result=new LinkedHashMap<String,Object>();
+        result.put("days",days);
+        result.put("events",db.queryForList("""
+            select b.id,b.event_name,b.stage,b.guests,to_char(b.starts,'YYYY-MM-DD HH24:MI') as starts,
+                   to_char(b.ends,'YYYY-MM-DD HH24:MI') as ends,
+                   (select string_agg(h.name,', ' order by h.name) from booking_spaces s
+                    join halls h on h.id=s.hall_id where s.booking_id=b.id) as spaces,
+                   q.currency,q.offered_total as agreed,
+                   q.offered_total-coalesce((select sum(amount) from payments where quote_id=q.id),0) as balance
+            from bookings b left join quotations q on q.enquiry_id=b.enquiry_id
+                and q.accepted_at is not null and b.stage<>'Cancelled'
+            where b.starts<? and b.ends>? order by b.starts,b.id
+            """,end,start));
+        result.put("collections",db.queryForList("""
+            select q.currency,p.method,count(*) as receipts,sum(p.amount) as amount
+            from payments p join quotations q on q.id=p.quote_id
+            where p.received_on between ? and ? group by q.currency,p.method order by q.currency,amount desc
+            """,from,to));
+        result.put("totals",db.queryForList("""
+            with ledger as (
+                select q.currency,0 as agreed,0 as balance,p.amount as collected
+                from payments p join quotations q on q.id=p.quote_id where p.received_on between ? and ?
+                union all
+                select q.currency,q.offered_total,
+                       q.offered_total-coalesce((select sum(amount) from payments where quote_id=q.id),0),0
+                from bookings b join quotations q on q.enquiry_id=b.enquiry_id and q.accepted_at is not null
+                where b.starts<? and b.ends>? and b.stage<>'Cancelled'
+            )
+            select currency,sum(agreed) as agreed,sum(balance) as balance,sum(collected) as collected
+            from ledger group by currency order by currency
+            """,from,to,end,start));
+        result.put("spaces",db.queryForList("""
+            select v.name as venue,h.name,h.active,
+                   round(coalesce(sum(extract(epoch from least(s.ends,?)-greatest(s.starts,?))),0)/3600,2) as hours
+            from halls h join venues v on v.id=h.venue_id
+            left join booking_spaces s on s.hall_id=h.id and not s.released and s.starts<? and s.ends>?
+            group by v.name,h.name,h.active,h.id order by hours desc,v.name,h.name
+            """,end,start,end,start));
+        result.put("inventory",db.queryForList("""
+            select i.name,i.unit,sum(s.quantity) as allocated,
+                   sum(case when s.issued_at is not null and s.settled_at is null then s.quantity else 0 end) as out,
+                   sum(s.returned) as returned,sum(s.damaged) as damaged,sum(s.missing) as missing,sum(s.consumed) as consumed
+            from booking_stock s join bookings b on s.booking_id=b.id join stock_items i on i.id=s.item_id
+            where b.starts<? and b.ends>? and b.stage<>'Cancelled' and s.released_at is null
+            group by i.id,i.name,i.unit order by i.name
+            """,end,start));
+        result.put("team",db.queryForList("""
+            select coalesce(m.name,t.assignee) as person,left(t.staff_id::text,6) as code,
+                   count(*) as assigned,count(*) filter(where t.done) as completed,
+                   count(*) filter(where not t.done and t.due_on < (now() at time zone 'Asia/Kolkata')::date) as overdue
+            from booking_tasks t join bookings b on b.id=t.booking_id left join venue_staff m on m.id=t.staff_id
+            where b.starts<? and b.ends>? and b.stage<>'Cancelled'
+            group by t.staff_id,coalesce(m.name,t.assignee) order by assigned desc,person
+            """,end,start));
+        return result;
+    }
+
     @GetMapping
     public Map<String,Object> list(Principal principal) {
         authorize(principal);

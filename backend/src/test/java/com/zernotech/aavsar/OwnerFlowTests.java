@@ -344,6 +344,7 @@ class OwnerFlowTests {
         assertEquals(1,employee.get("tasks").size());
         assertEquals(task,employee.get("tasks").get(0).get("id").asString());
         api("GET","/bookings",null,403);
+        api("GET","/bookings/reports?from=2027-04-12&to=2027-04-13",null,403);
         api("GET","/contacts",null,403);
         api("PUT","/employee/tasks/"+UUID.randomUUID(),"{}",409);
         api("PUT","/employee/tasks/"+task,"{}",200);
@@ -395,6 +396,21 @@ class OwnerFlowTests {
         register=json.readTree(api("GET","/bookings",null,200));
         assertEquals(26,register.get("items").get(0).get("quantity").asInt());
         assertEquals(2,register.get("recoveries").size());
+        String reports="/bookings/reports?from=";
+        api("GET",reports+"2027-04-13&to=2027-04-12",null,400);
+        api("GET",reports+"2026-01-01&to=2027-04-12",null,400);
+        var report=json.readTree(api("GET",reports+"2027-04-13&to=2027-04-13",null,200));
+        assertEquals(2,report.get("events").size());
+        assertEquals(500,report.get("totals").get(0).get("agreed").asInt());
+        assertEquals(0,report.get("totals").get(0).get("balance").asInt());
+        assertEquals(0,report.get("collections").size());
+        assertEquals(24,report.get("spaces").get(0).get("hours").asInt());
+        assertEquals(24,report.get("spaces").get(1).get("hours").asInt());
+        assertEquals(1,report.get("inventory").get(0).get("damaged").asInt());
+        assertEquals(1,report.get("team").get(0).get("completed").asInt());
+        var receiptsReport=json.readTree(api("GET",reports+"2025-01-01&to=2025-01-01",null,200));
+        assertEquals(0,receiptsReport.get("events").size());
+        assertTrue(receiptsReport.get("totals").get(0).get("collected").asDouble()>=600);
     }
 
     String payment(String q,int previous,int amount) {

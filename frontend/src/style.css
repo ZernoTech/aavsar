@@ -1184,3 +1184,79 @@ dd {
 .signin .tabs {
   flex-wrap: wrap;
 }
+.reports {
+  overflow-wrap: anywhere;
+}
+.reports h2 {
+  margin: 26px 0 12px;
+}
+.reports .tools label {
+  min-width: 0;
+  flex: 1 1 150px;
+}
+.reports .tools input {
+  width: 100%;
+}
+.reportStats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  gap: 18px;
+  padding: 20px 0;
+}
+.reportStats strong {
+  display: block;
+  font-size: clamp(20px, 2vw, 30px);
+  color: var(--forest);
+  margin-top: 8px;
+}
+.reportLine {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding: 17px 0;
+}
+.reportLine > * {
+  min-width: 0;
+}
+.reportLine p {
+  margin: 5px 0;
+}
+.measure {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.measure progress {
+  width: clamp(85px, 14vw, 220px);
+  accent-color: var(--forest);
+}
+@media print {
+  .shell:has(.reports) {
+    display: block;
+    background: white;
+  }
+  .shell:has(.reports) aside,
+  .shell:has(.reports) header,
+  .shell:has(.reports) .body > :not(.reports),
+  .reports button,
+  .reports .tools {
+    display: none !important;
+  }
+  .shell:has(.reports) .body {
+    padding: 0;
+    margin: 0;
+  }
+  .reports .card {
+    box-shadow: none;
+  }
+  .reportLine,
+  .reportStats {
+    break-inside: avoid;
+  }
+  .reports h2 {
+    break-after: avoid;
+  }
+}

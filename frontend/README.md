@@ -106,3 +106,11 @@ The register has no edit, correction, reversal or refund workflow yet. Avoid ent
 3. My tasks shows assigned work for confirmed and preparing events. Reminders update in the visible tab every minute and on focus. Mark complete after checking the work. Owners can reopen tasks from Bookings.
 4. Owners can reset or revoke access in the directory. Reset replaces existing credentials immediately. Revoke access works even when tasks remain open.
 5. Staff → Performance counts non-cancelled tasks by current assignee, including work checked off by an owner. On-time totals compare completion dates in IST with due dates. Tasks without both dates do not enter the on-time calculation.
+
+## Reports & analytics
+
+1. Sign in as the owner and open Reports. The initial period is the current calendar month in India. Use Last month or select inclusive start and end dates up to 366 days apart counting both endpoints, then select Run report.
+2. Check the business and applied dates above the results. Event counts include bookings overlapping the period, once per booking regardless of space count. Cancelled events appear separately. The same multi-day booking can appear in adjacent periods, so run one combined report instead of adding period totals.
+3. Collections use the payment date, including advances and payments on subsequently cancelled events. They are gross recorded payments. Agreed event value and still due use the full agreed amount and all payments to date for matching non-cancelled events. Each currency is separate. Outstanding only filters the event register. View booking opens its current record.
+4. Occupancy uses booked hours inside the period divided by 24 hours per selected day per space. This is calendar utilization, including nights and holidays. Inventory shows the original reconciliation counts. Staff completion reflects current task status and overdue counts use today in IST.
+5. Choose Print / Save PDF to print the displayed report. The report uses existing V15 data and needs no new migration.
