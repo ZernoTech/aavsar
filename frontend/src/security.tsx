@@ -30,6 +30,12 @@ type Member = {
 };
 type RecordSet = {
   members: Member[];
+  activity: {
+    staff_id: string;
+    name: string;
+    actor: string | null;
+    happened_at: string;
+  }[];
   history: {
     staff_id: string;
     actor: string;
@@ -62,6 +68,38 @@ export function Security({
     load().catch(() => say("Access details unavailable. Refresh to retry."));
   }
   useEffect(refresh, []);
+  async function signOut(m: Member) {
+    if (
+      !window.confirm(
+        "Sign out " +
+          m.name +
+          " (" +
+          m.login_id +
+          ") on every device? They can sign back in with their existing password. To block access, revoke their login under Staff.",
+      )
+    )
+      return;
+    wait(true);
+    say("");
+    try {
+      const { token } = await (await fetch("/api/auth/csrf")).json();
+      const response = await fetch(
+        "/api/bookings/staff/" + m.id + "/sign-out",
+        { method: "POST", headers: { "X-CSRF-TOKEN": token } },
+      );
+      if (!response.ok) throw Error();
+      await load();
+      say(
+        "Ended all sessions for " +
+          m.name +
+          ". Their password and role are unchanged.",
+      );
+    } catch {
+      say("Could not verify sign-out. Refresh and check recent activity.");
+    } finally {
+      wait(false);
+    }
+  }
   async function change(m: Member, next: Role) {
     if (
       !window.confirm(
@@ -198,6 +236,13 @@ export function Security({
                   </button>
                 </div>
                 <p>{roles[next].description}</p>
+                <button
+                  disabled={busy}
+                  className="link"
+                  onClick={() => signOut(m)}
+                >
+                  Sign out all devices
+                </button>
               </>
             ) : (
               <p>
@@ -208,6 +253,32 @@ export function Security({
           </article>
         );
       })}
+      <details>
+        <summary>Employee sign-in activity</summary>
+        <p>
+          Latest 50 successful sign-ins and owner sign-outs in IST. This history
+          does not show who is currently online.
+        </p>
+        {data?.activity?.length === 0 && <p>No activity yet.</p>}
+        {data?.activity?.map((a, i) => (
+          <article className="reportLine" key={i}>
+            <strong>
+              {a.name} · #{a.staff_id.slice(0, 6)}
+            </strong>
+            <span>
+              {a.actor
+                ? "Signed out by owner #" + a.actor.slice(0, 6)
+                : "Signed in"}
+            </span>
+            <small>
+              {new Date(a.happened_at).toLocaleString("en-IN", {
+                timeZone: "Asia/Kolkata",
+              })}{" "}
+              IST
+            </small>
+          </article>
+        ))}
+      </details>
       <h2>Recent role changes</h2>
       {data && !data.history.length && <p>No role changes yet.</p>}
       {data?.history.map((h, i) => (

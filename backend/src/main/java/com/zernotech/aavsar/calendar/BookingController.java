@@ -254,11 +254,21 @@ public class BookingController {
             from venue_staff s left join public.staff_roles() r on r.person=s.id
             left join lateral public.manage_staff_access(s.id,'status') a on true
             order by s.active desc,s.name,s.id
+            """),"activity",db.queryForList("""
+            select s.name,e.staff_id,e.actor,e.happened_at from staff_session_events e
+            join venue_staff s on s.id=e.staff_id and s.tenant_id=e.tenant_id
+            order by e.happened_at desc limit 50
             """),"history",db.queryForList("""
             select s.name,h.staff_id,h.actor,h.old_role,h.new_role,h.changed_at
             from staff_role_history h join venue_staff s on s.id=h.staff_id and s.tenant_id=h.tenant_id
             order by h.changed_at desc limit 50
             """));
+    }
+
+    @PostMapping("/staff/{id}/sign-out")
+    public void signOutStaff(Principal principal,@PathVariable UUID id) {
+        authorize(principal);
+        require(Boolean.TRUE.equals(db.queryForObject("select public.end_staff_sessions(?)",Boolean.class,id)));
     }
 
     @PutMapping("/staff/{id}/role")

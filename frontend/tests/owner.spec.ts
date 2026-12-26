@@ -713,7 +713,12 @@ for (const width of [1366, 390]) {
     await expect(page.getByText("Run report")).toBeHidden();
     await expect(page.getByText("Due INR 40,000.00")).toBeVisible();
     await page.emulateMedia({ media: "screen" });
-    let teamRole = "STAFF";
+    let teamRole = "STAFF",
+      ended = false;
+    await page.route("**/api/bookings/staff/a1/sign-out", (r) => {
+      ended = r.request().method() === "POST";
+      return r.fulfill({ status: 200 });
+    });
     await page.route("**/api/bookings/security", (route) =>
       route.fulfill({
         json: {
@@ -729,6 +734,16 @@ for (const width of [1366, 390]) {
             },
           ],
           history: [],
+          activity: ended
+            ? [
+                {
+                  name: "Anita",
+                  staff_id: "a1",
+                  actor: "owner1",
+                  happened_at: "2026-12-26T01:00:00Z",
+                },
+              ]
+            : [],
         },
       }),
     );
@@ -741,6 +756,10 @@ for (const width of [1366, 390]) {
     page.once("dialog", (d) => d.accept());
     await page.getByRole("button", { name: "Save role" }).click();
     await expect(page.getByText("Current role · Event manager")).toBeVisible();
+    page.once("dialog", (d) => d.accept());
+    await page.getByText("Sign out all devices").click();
+    await page.getByText("Employee sign-in activity").click();
+    await expect(page.getByText("Signed out by owner #owner1")).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);

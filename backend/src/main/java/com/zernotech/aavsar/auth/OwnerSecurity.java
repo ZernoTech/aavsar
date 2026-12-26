@@ -36,7 +36,7 @@ class OwnerSecurity {
     }
 
     @Bean
-    SecurityFilterChain security(HttpSecurity http, Environment env) throws Exception {
+    SecurityFilterChain security(HttpSecurity http, Environment env, JdbcTemplate db) throws Exception {
         if (!env.matchesProfiles("runtime")) {
             return http.authorizeHttpRequests(a -> a.requestMatchers("/api/health").permitAll()
                     .anyRequest().denyAll()).build();
@@ -51,7 +51,20 @@ class OwnerSecurity {
                 .requestMatchers("/api/venues", "/api/venues/**", "/api/contacts/**").hasRole("OWNER")
                 .anyRequest().denyAll())
             .formLogin(f -> f.loginPage("/owner.html").loginProcessingUrl("/api/auth/login")
-                .successHandler((req,res,auth) -> res.setStatus(204))
+                .successHandler((req,res,auth) -> {
+                    String[] ids=auth.getName().split(":");
+                    if(ids.length==3) {
+                        boolean recorded=false;
+                        try {
+                            recorded=Boolean.TRUE.equals(db.queryForObject("select public.record_staff_login(?,?,?)",
+                                Boolean.class,UUID.fromString(ids[0]),UUID.fromString(ids[1]),UUID.fromString(ids[2])));
+                        } finally {
+                            if(!recorded) req.getSession().invalidate();
+                        }
+                        if(!recorded) { res.setStatus(401); return; }
+                    }
+                    res.setStatus(204);
+                })
                 .failureHandler((req,res,ex) -> res.setStatus(401)).permitAll())
             .logout(l -> l.logoutUrl("/api/auth/logout")
                 .logoutSuccessHandler((req,res,auth) -> res.setStatus(204)))

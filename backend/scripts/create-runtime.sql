@@ -30,6 +30,8 @@ GRANT EXECUTE ON FUNCTION public.manage_staff_access(uuid,text), public.activate
 GRANT EXECUTE ON FUNCTION public.staff_roles(),public.set_staff_role(uuid,text,text),
     public.employee_workspace(uuid,uuid,uuid) TO aavsar_runtime;
 GRANT SELECT ON staff_role_history TO aavsar_runtime;
+GRANT SELECT ON staff_session_events TO aavsar_runtime;
+GRANT EXECUTE ON FUNCTION public.record_staff_login(uuid,uuid,uuid),public.end_staff_sessions(uuid) TO aavsar_runtime;
 GRANT UPDATE(direct_cost,cost_revision) ON bookings TO aavsar_runtime;
 GRANT UPDATE(quantity) ON stock_items TO aavsar_runtime;
 GRANT SELECT, INSERT(booking_id,item_id,quantity), UPDATE(quantity,issued_at,returned,damaged,missing,consumed,settled_at,released_at) ON booking_stock TO aavsar_runtime;
