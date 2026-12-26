@@ -1391,3 +1391,45 @@ dd {
     display: none !important;
   }
 }
+
+.permissionEditor {
+  overflow-wrap: anywhere;
+}
+.permissionEditor details {
+  padding: 14px 0;
+  border-top: 1px solid #dee6df;
+}
+.permissionEditor summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.permissionEditor form label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+}
+.permissionEditor form input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  flex-shrink: 0;
+}
+.permissionEditor button {
+  margin: 6px 10px 6px 0;
+}
+
+.roleMatrix {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.roleMatrix th,
+.roleMatrix td {
+  padding: 12px 8px;
+  border-bottom: 1px solid #dee6df;
+  overflow-wrap: anywhere;
+}
+.roleMatrix thead {
+  background: #edf5ef;
+}

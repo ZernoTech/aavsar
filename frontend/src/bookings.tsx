@@ -34,8 +34,36 @@ type Task = {
   staff_id: string | null;
   due_on: string | null;
   completed_at: string | null;
+  timeline?: string | null;
   done: boolean;
 };
+export function TaskHistory({ task }: { task: Task }) {
+  const events: { actor: string; label: string; done: boolean; at: string }[] =
+    JSON.parse(task.timeline || "[]");
+  const time = (at: string) =>
+    new Date(at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
+  if (!events.length)
+    return task.done ? (
+      <p>
+        Completed {task.completed_at && time(task.completed_at)} · Person not
+        recorded
+      </p>
+    ) : null;
+  return (
+    <details>
+      <summary>
+        Task history · {events[0].done ? "Completed" : "Reopened"} by{" "}
+        {events[0].label}
+      </summary>
+      {events.map((event, i) => (
+        <p key={i}>
+          {event.done ? "Completed" : "Reopened"} by {event.label} · #
+          {event.actor.slice(0, 6)} · {time(event.at)}
+        </p>
+      ))}
+    </details>
+  );
+}
 type Stock = {
   booking_id: string;
   item_id: string;
@@ -452,23 +480,33 @@ export function Bookings({
         </div>
         {!tasks.length && <p>No tasks assigned.</p>}
         {tasks.map((t) => (
-          <label key={t.id} className="task">
-            <input
-              type="checkbox"
-              checked={t.done}
-              disabled={busy || index > 1}
-              onChange={() =>
-                write(
-                  path + "/tasks/" + t.id + "?done=" + !t.done,
-                  {},
-                  undefined,
-                  "PUT",
-                )
-              }
-            />
-            {t.title} · {t.assignee}
-            {t.due_on && " · Due " + t.due_on}
-          </label>
+          <div key={t.id}>
+            <label className="task">
+              <input
+                type="checkbox"
+                checked={t.done}
+                disabled={busy || index > 1}
+                onChange={() =>
+                  window.confirm(
+                    (t.done ? "Reopen " : "Complete ") +
+                      t.title +
+                      " for " +
+                      t.assignee +
+                      "?",
+                  ) &&
+                  write(
+                    path + "/tasks/" + t.id + "?done=" + !t.done,
+                    {},
+                    undefined,
+                    "PUT",
+                  )
+                }
+              />
+              {t.title} · {t.assignee}
+              {t.due_on && " · Due " + t.due_on}
+            </label>
+            <TaskHistory task={t} />
+          </div>
         ))}
         {index < 2 && (
           <form className="tools" onSubmit={(e) => submit(e, path + "/tasks")}>

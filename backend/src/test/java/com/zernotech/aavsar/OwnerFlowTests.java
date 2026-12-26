@@ -399,7 +399,11 @@ class OwnerFlowTests {
         client=ownerClient;
         assertEquals(4,json.readTree(api("GET","/bookings/security",null,200)).get("history").size());
         String customBody="{\"name\":\"Floor lead\",\"team\":true,\"stock\":true,\"collections\":false}";
-        if(otherRole!=null) api("PUT",changeRole,change.formatted("STAFF",otherRole),409);
+        String editBody="{\"revision\":1,\"team\":true,\"stock\":false,\"collections\":false,\"archived\":false}";
+        if(otherRole!=null) {
+            api("PUT",changeRole,change.formatted("STAFF",otherRole),409);
+            api("PUT","/bookings/roles/"+otherRole,editBody,409);
+        }
         api("POST","/bookings/roles",customBody,200);
         api("POST","/bookings/roles",customBody,409);
         api("POST","/bookings/roles",customBody.replace("Floor lead","Owner"),400);
@@ -416,7 +420,31 @@ class OwnerFlowTests {
         assertTrue(combined.get("collections").isNull());
         assertEquals(1,combined.get("tasks").size());
         api("POST","/bookings/roles",customBody,403);
+        String editUrl="/bookings/roles/"+otherRole;
+        api("PUT",editUrl,editBody,403);
         client=ownerClient;
+        String taskUrl=path+"/tasks/"+task+"?done=";
+        api("PUT",taskUrl+"false","{}",200);
+        client=employeeClient;
+        api("PUT","/employee/tasks/"+task,"{}",200);
+        client=ownerClient;
+        var events=json.readTree(json.readTree(api("GET","/bookings",null,200)).get("tasks").get(0).get("timeline").asString());
+        assertEquals(3,events.size());
+        assertEquals(secondStaff,events.get(0).get("actor").asString());
+        assertFalse(events.get(1).get("done").asBoolean());
+        assertEquals("Owner",events.get(1).get("label").asString());
+        api("PUT",editUrl,editBody.replace("archived\":false","archived\":true"),409);
+        api("PUT",editUrl,editBody,200);
+        api("PUT",editUrl,editBody,409);
+        assertEquals(1,json.readTree(api("GET","/bookings/security",null,200)).get("edits").size());
+        client=employeeClient;
+        call("me",null,403);
+        call("login",credentials,204);
+        assertTrue(json.readTree(call("me",null,200).body()).get("stock").isNull());
+        client=ownerClient;
+        api("PUT",changeRole,change.formatted(otherRole,"STAFF"),200);
+        api("PUT",editUrl,editBody.replace(":1,",":2,").replace("archived\":false","archived\":true"),200);
+        api("PUT",changeRole,change.formatted("STAFF",otherRole),409);
         api("POST",access+"revoke","{}",200);
         client=employeeClient;
         call("me",null,403);

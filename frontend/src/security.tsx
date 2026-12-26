@@ -30,7 +30,16 @@ type Member = {
 };
 type RecordSet = {
   members: Member[];
+  edits?: {
+    code: string;
+    actor: string;
+    before_flags: string;
+    after_flags: string;
+    happened_at: string;
+  }[];
   custom?: {
+    revision: number;
+    archived: boolean;
     code: string;
     name: string;
     team: boolean;
@@ -74,6 +83,66 @@ export function Security({
         .filter(Boolean)
         .join(" "),
     };
+  }
+  const [editMessage, notice] = useState("");
+  const activeRoles = Object.entries(catalogue).filter(
+    ([key]) => !data?.custom?.some((c) => c.code === key && c.archived),
+  );
+  async function edit(
+    c: NonNullable<RecordSet["custom"]>[number],
+    form?: HTMLFormElement,
+  ) {
+    const f = form && new FormData(form);
+    const flags = f
+      ? {
+          team: f.has("team"),
+          stock: f.has("stock"),
+          collections: f.has("collections"),
+        }
+      : { team: c.team, stock: c.stock, collections: c.collections };
+    const affected = data?.members.filter((m) => m.role === c.code).length ?? 0;
+    const summary = [
+      flags.team ? "Team tasks" : "Own tasks",
+      flags.stock ? "Stock visible" : "Stock hidden",
+      flags.collections ? "Collections visible" : "Collections hidden",
+    ].join(" · ");
+    if (
+      !window.confirm(
+        form
+          ? `Save permissions for ${c.name}?\n${summary}\nAll assigned employees (${affected}) will need to sign in again.`
+          : `Archive ${c.name}? Its name will remain reserved and its history will be kept.`,
+      )
+    )
+      return;
+    wait(true);
+    notice("");
+    try {
+      const { token } = await (await fetch("/api/auth/csrf")).json();
+      const response = await fetch("/api/bookings/roles/" + c.code, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": token },
+        body: JSON.stringify({
+          ...flags,
+          revision: c.revision,
+          archived: !form,
+        }),
+      });
+      if (response.status === 409)
+        return notice(
+          "No change saved. Refresh and check the current permissions and assignments.",
+        );
+      if (!response.ok) throw Error();
+      await load();
+      notice(
+        form
+          ? "Permissions saved. Affected employees must sign in again."
+          : "Role archived.",
+      );
+    } catch {
+      notice("Could not verify this change. Refresh to check permissions.");
+    } finally {
+      wait(false);
+    }
   }
   const [feedback, report] = useState("");
   async function create(form: HTMLFormElement) {
@@ -267,10 +336,7 @@ export function Security({
               {label}
             </label>
           ))}
-          <p>
-            Saved roles are fixed. To change permissions, create another role
-            and reassign staff.
-          </p>
+          <p>You can edit permissions below. Role names are permanent.</p>
           <button className="primary" disabled={busy}>
             Create role
           </button>
@@ -279,12 +345,122 @@ export function Security({
       </details>
       <details className="card">
         <summary>Compare role permissions</summary>
-        {Object.values(catalogue).map((r) => (
-          <p key={r.name}>
-            <strong>{r.name}</strong> · {r.description}
-          </p>
-        ))}
+        <p>
+          Everyone can complete assigned tasks. Team access includes tasks
+          assigned to others. Stock and collections are read-only.
+        </p>
+        <div style={{ overflowX: "auto" }}>
+          <table className="roleMatrix">
+            <thead>
+              <tr>
+                <th scope="col">Role</th>
+                <th scope="col">Team tasks</th>
+                <th scope="col">Stock counts</th>
+                <th scope="col">Monthly collections</th>
+              </tr>
+            </thead>
+            <tbody>
+              {activeRoles.map(([key, r]) => {
+                const c = data?.custom?.find((x) => x.code === key);
+                const flags = c
+                  ? [c.team, c.stock, c.collections]
+                  : [
+                      key === "EVENT_MANAGER",
+                      key === "STOCK_VIEWER",
+                      key === "ACCOUNTS_VIEWER",
+                    ];
+                return (
+                  <tr key={key}>
+                    <th scope="row">{r.name}</th>
+                    {flags.map((allowed, i) => (
+                      <td key={i}>{allowed ? "Yes" : "No"}</td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </details>
+      <section className="card permissionEditor">
+        <h3>Manage custom roles</h3>
+        <p>
+          Assigned tasks are always included. Changes apply to everyone with the
+          role.
+        </p>
+        {data?.custom
+          ?.filter((c) => !c.archived)
+          .map((c) => {
+            const assigned = data.members.filter((m) => m.role === c.code);
+            return (
+              <details key={c.code}>
+                <summary>
+                  Edit {c.name} · {assigned.length} assigned
+                </summary>
+                <form
+                  key={c.revision}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void edit(c, e.currentTarget);
+                  }}
+                >
+                  <p>
+                    {assigned.map((m) => m.name).join(", ") ||
+                      "No employees assigned"}
+                  </p>
+                  {(["team", "stock", "collections"] as const).map((key) => (
+                    <label key={key}>
+                      <input
+                        name={key}
+                        type="checkbox"
+                        defaultChecked={c[key]}
+                      />
+                      {
+                        {
+                          team: "View and complete team tasks",
+                          stock: "View stock counts",
+                          collections: "View monthly collection totals",
+                        }[key]
+                      }
+                    </label>
+                  ))}
+                  <button disabled={busy} className="primary">
+                    Save permissions
+                  </button>
+                  {!assigned.length && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => edit(c)}
+                    >
+                      Archive role
+                    </button>
+                  )}
+                </form>
+              </details>
+            );
+          })}
+        <p role="status">{editMessage}</p>
+        <details>
+          <summary>Permission change history</summary>
+          {!data?.edits?.length && <p>No edits yet.</p>}
+          {data?.edits?.map((h, i) => (
+            <article key={i}>
+              <strong>{catalogue[h.code]?.name}</strong>
+              <p>
+                {h.before_flags} → {h.after_flags}
+              </p>
+              <small>
+                Owner #{h.actor.slice(0, 6)} ·{" "}
+                {new Date(h.happened_at).toLocaleString("en-IN", {
+                  timeZone: "Asia/Kolkata",
+                })}{" "}
+                IST
+              </small>
+            </article>
+          ))}
+        </details>
+      </section>
       <div className="tools">
         <input
           type="search"
@@ -330,7 +506,7 @@ export function Security({
                         choose({ id: m.id, role: e.target.value as Role })
                       }
                     >
-                      {Object.entries(catalogue).map(([key, r]) => (
+                      {activeRoles.map(([key, r]) => (
                         <option key={key} value={key}>
                           {r.name}
                         </option>

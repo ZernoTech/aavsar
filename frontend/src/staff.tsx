@@ -1,5 +1,5 @@
 import { useState, useEffect, type FormEvent } from "react";
-import { StaffOptions, type Data, type Member } from "./bookings";
+import { TaskHistory, StaffOptions, type Data, type Member } from "./bookings";
 
 function fields(m?: Member) {
   return (
@@ -382,6 +382,20 @@ export function Staff({
                 <button onClick={() => view(t.booking_id)}>
                   {t.b.event_name} · {t.b.starts.replace("T", " ")} →
                 </button>
+                <TaskHistory task={t} />
+                {t.state === "Done" &&
+                  ["Confirmed", "Preparing"].includes(t.b.stage) && (
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        window.confirm(
+                          "Reopen " + t.title + " for " + t.assignee + "?",
+                        ) && write(path + "?done=false")
+                      }
+                    >
+                      Reopen task
+                    </button>
+                  )}
                 {t.state === "Open" && (
                   <>
                     <form
@@ -410,7 +424,11 @@ export function Staff({
                     <button
                       className="primary"
                       disabled={busy}
-                      onClick={() => write(path + "?done=true")}
+                      onClick={() =>
+                        window.confirm(
+                          "Complete " + t.title + " for " + t.assignee + "?",
+                        ) && write(path + "?done=true")
+                      }
                     >
                       Mark complete
                     </button>

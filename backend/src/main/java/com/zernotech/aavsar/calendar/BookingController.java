@@ -205,7 +205,10 @@ public class BookingController {
             order by b.starts desc,b.id
             """),"tasks",db.queryForList("""
                 select t.id,t.booking_id,t.title,t.staff_id,coalesce(s.name,t.assignee) as assignee,
-                       to_char(t.due_on,'YYYY-MM-DD') as due_on,t.done,t.completed_at
+                       to_char(t.due_on,'YYYY-MM-DD') as due_on,t.done,t.completed_at,
+                       (select json_agg(json_build_object('actor',e.actor,'label',e.actor_label,'done',e.done,
+                           'at',e.happened_at) order by e.happened_at desc)::text
+                        from task_events e where e.tenant_id=t.tenant_id and e.task_id=t.id) as timeline
                 from booking_tasks t left join venue_staff s on s.id=t.staff_id and s.tenant_id=t.tenant_id
                 order by t.due_on nulls last,t.title
                 """),
@@ -261,10 +264,23 @@ public class BookingController {
             """,name,role.team(),role.stock(),role.collections())==1);
     }
 
+    record PermissionEdit(@Min(1) int revision, @NotNull Boolean team, @NotNull Boolean stock,
+                          @NotNull Boolean collections, @NotNull Boolean archived) {}
+
+    @PutMapping("/roles/{code}")
+    public void editPermissions(Principal principal,@PathVariable UUID code,@Valid @RequestBody PermissionEdit edit) {
+        authorize(principal);
+        require(db.update("""
+            update business_roles set team=?,stock=?,collections=?,archived=?
+            where code=? and revision=? and not archived
+            """,edit.team(),edit.stock(),edit.collections(),edit.archived(),code.toString(),edit.revision())==1);
+    }
+
     @GetMapping("/security")
     public Map<String,Object> security(Principal principal) {
         authorize(principal);
-        return Map.of("custom",db.queryForList("select code,name,team,stock,collections from business_roles order by name"),
+        return Map.of("custom",db.queryForList("select code,name,team,stock,collections,revision,archived from business_roles order by name"),
+            "edits",db.queryForList("select code,actor,before_flags,after_flags,happened_at from role_edits order by happened_at desc limit 50"),
             "members",db.queryForList("""
             select s.id,s.name,s.job,s.active,a.login_id,a.access_state,coalesce(r.access_role,'STAFF') as role
             from venue_staff s left join public.staff_roles() r on r.person=s.id
@@ -362,7 +378,7 @@ public class BookingController {
             var staff=db.queryForList("select staff_id from booking_tasks where id=? and booking_id=? and staff_id is not null",UUID.class,task,id);
             if (!staff.isEmpty()) activeName(staff.getFirst());
         }
-        require(db.update("update booking_tasks set done=? where id=? and booking_id=?",done,task,id)==1);
+        require(db.update("update booking_tasks set done=? where id=? and booking_id=? and done<>?",done,task,id,done)==1);
     }
 
     @PostMapping("/items")

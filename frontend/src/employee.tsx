@@ -170,7 +170,15 @@ export function Employee({
             <button
               className="primary"
               disabled={busy}
-              onClick={() => void complete(t.id)}
+              onClick={() =>
+                window.confirm(
+                  "Mark " +
+                    t.title +
+                    " complete" +
+                    (t.assignee ? " for " + t.assignee : "") +
+                    "?",
+                ) && void complete(t.id)
+              }
             >
               Mark complete
             </button>

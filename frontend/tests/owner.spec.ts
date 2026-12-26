@@ -532,6 +532,7 @@ for (const width of [1366, 390]) {
     await page.getByText("Start preparation").click();
     await expect(page.getByText("Start event")).toBeDisabled();
     const task = page.getByRole("checkbox", { name: /Prepare stage/ });
+    page.once("dialog", (d) => d.accept());
     await task.click();
     await expect(task).toBeChecked();
     for (const text of ["Start event", "Complete event", "Close booking"]) {
@@ -771,6 +772,23 @@ for (const width of [1366, 390]) {
     await expect(page.getByText("Current role · Floor lead")).toBeVisible();
     page.once("dialog", (d) => d.accept());
     await page.getByText("Sign out all devices").click();
+    await page.route("**/api/bookings/roles/custom1", (r) => {
+      custom[0] = { ...custom[0], ...r.request().postDataJSON(), revision: 2 };
+      return r.fulfill({ status: 200 });
+    });
+    await page.getByText("Edit Floor lead", { exact: false }).click();
+    await page
+      .locator(".permissionEditor")
+      .getByLabel("View stock counts")
+      .uncheck();
+    page.once("dialog", (d) => d.accept());
+    await page.getByText("Save permissions").click();
+    await expect(page.getByText(/Permissions saved/)).toBeVisible();
+    expect(custom[0].stock).toBe(false);
+    await page.getByText("Compare role permissions").click();
+    await expect(
+      page.getByRole("row", { name: /Floor lead/ }).getByRole("cell"),
+    ).toHaveText(["Yes", "No", "No"]);
     await page.getByText("Employee sign-in activity").click();
     await expect(page.getByText("Signed out by owner #owner1")).toBeVisible();
     expect(
@@ -817,6 +835,10 @@ for (const width of [390, 1366]) {
     await page.goto("/");
     await expect(page.getByText(/1 overdue/)).toBeVisible();
     await expect(page.getByText("Inventory", { exact: true })).toHaveCount(0);
+    page.once("dialog", (d) => d.dismiss());
+    await page.getByText("Mark complete").click();
+    expect(done).toBe(false);
+    page.once("dialog", (d) => d.accept());
     await page.getByText("Mark complete").click();
     await expect(page.getByText("Task completed.")).toBeVisible();
     await page.getByText("Done", { exact: true }).click();
