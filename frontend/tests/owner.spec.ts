@@ -92,6 +92,13 @@ for (const width of [1366, 390]) {
     };
     await page.route("**/api/calendar**", (route) => {
       const url = route.request().url();
+      if (
+        url.endsWith("/check") &&
+        route.request().postDataJSON().start.endsWith("T08:00")
+      )
+        return route.fulfill({
+          json: [{ ...slot, event_name: "Other event" }],
+        });
       if (url.includes("/confirm/")) {
         booked = true;
         return route.fulfill({ status: 201, json: { id: "r" } });
@@ -287,8 +294,11 @@ for (const width of [1366, 390]) {
     ).toBeLessThanOrEqual(width);
     await page.reload();
     await expect(page.getByText("400", { exact: true })).toBeVisible();
-    await page.getByRole("navigation").getByText("Customers").click();
-    await page.getByText("Add customer").click();
+    await page.getByText("New booking", { exact: true }).click();
+    await expect(page.getByText("Start with a customer enquiry")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Add customer", exact: true })
+      .click();
     await page.getByLabel("Customer name").fill("Sample Customer");
     await page.getByLabel("Phone number").fill("1234567890");
     await page.getByText("Save customer").click();
@@ -302,7 +312,25 @@ for (const width of [1366, 390]) {
     await page.getByRole("button", { name: /Follow-ups/ }).click();
     await expect(page.getByText("Wedding")).toBeVisible();
     await expect(page.getByText(/Rose Room/)).toBeVisible();
-    await page.getByText("Quotations", { exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Quotations", exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Check availability", exact: true })
+      .click();
+    await expect(page.getByText("Open quotations")).toBeVisible();
+    await expect(page.getByText("Confirm booking")).toHaveCount(0);
+    await page.getByLabel("Start date and time").fill("2027-04-12T08:00");
+    await page
+      .getByRole("button", { name: "Check availability", exact: true })
+      .click();
+    await expect(page.getByRole("alert")).toContainText("overlap");
+    await expect(page.getByText("Confirm booking")).toHaveCount(0);
+    await page.getByLabel("Start date and time").fill("2027-04-12T09:00");
+    await page
+      .getByRole("button", { name: "Check availability", exact: true })
+      .click();
+    await page.getByText("Open quotations").click();
     await page.getByText("Create quotation").click();
     await page.getByLabel("Rate or package").selectOption("p");
     await page.getByLabel("Quantity").fill("2");
@@ -323,7 +351,9 @@ for (const width of [1366, 390]) {
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByText("Mark agreed").click();
     await expect(page.locator(".quoteSheet")).toContainText("Agreed total");
-    await page.getByText("Payments & receipts").click();
+    await page.getByText("Back to booking review").click();
+    await expect(page.getByText("Confirm booking")).toHaveCount(0);
+    await page.getByText("Record advance", { exact: true }).click();
     await page.getByLabel("Amount received").fill("20000");
     await page.getByLabel("Payment method").selectOption("UPI");
     await page.getByLabel("Transaction reference").fill("DEMO-001");
@@ -334,27 +364,37 @@ for (const width of [1366, 390]) {
     await expect(page.locator(".quoteSheet")).toBeVisible();
     await expect(page.getByText("Internal only")).toHaveCount(0);
     await page.emulateMedia({ media: "screen" });
-    await page.getByRole("button", { name: "Payment history" }).click();
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth),
-    ).toBeLessThanOrEqual(width);
-    await page.getByLabel("Amount received").fill("40000");
-    page.once("dialog", (dialog) => dialog.accept());
-    await page.getByText("Record & issue receipt").click();
-    await expect(page.locator(".quoteSheet")).toContainText("Final payment");
-    await page.getByRole("button", { name: "Payment history" }).click();
-    await expect(page.getByText("Paid in full")).toBeVisible();
-    await page.getByText("View receipt #1").click();
-    await expect(page.locator(".quoteSheet")).toContainText("40,000.00");
-    await page.getByRole("button", { name: "Payment history" }).click();
-    await page.getByText("Back to quotation").click();
-    await page.getByText("Back to enquiries").click();
-    await page.getByText("Check availability").click();
+    if (width === 1366) {
+      await page.getByRole("button", { name: "Payment history" }).click();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      await page.getByLabel("Amount received").fill("40000");
+      page.once("dialog", (dialog) => dialog.accept());
+      await page.getByText("Record & issue receipt").click();
+      await expect(page.locator(".quoteSheet")).toContainText("Final payment");
+      await page.getByRole("button", { name: "Payment history" }).click();
+      await expect(page.getByText("Paid in full")).toBeVisible();
+      await page.getByText("View receipt #1").click();
+      await expect(page.locator(".quoteSheet")).toContainText("40,000.00");
+    }
+    await page.getByText("Review booking", { exact: true }).click();
+    await expect(page.getByLabel("Start date and time")).toHaveValue(
+      "2027-04-12T09:00",
+    );
     await expect(page.getByLabel("End date and time")).toHaveValue(
       "2027-04-14T00:00",
     );
-    await page.getByText("Check availability").click();
+    await expect(page.getByText("Ready to confirm")).toBeVisible();
+    if (width === 390)
+      await expect(page.locator(".review")).toContainText(
+        "Balance INR 40,000.00",
+      );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
     await page.getByText("Confirm booking").click();
+    await expect(page.getByText("Open confirmed booking")).toBeVisible();
     await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: /13 Apr 2027, 1 booking/ }).click();
     await expect(page.getByText("Wedding", { exact: true })).toBeVisible();

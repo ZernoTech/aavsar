@@ -115,10 +115,12 @@ function row(b: Booking) {
   );
 }
 export function Bookings({
+  newBooking,
   calendar,
   initialId,
   staffPage,
 }: {
+  newBooking: () => void;
   staffPage: () => void;
   initialId: string;
   calendar: () => void;
@@ -129,7 +131,7 @@ export function Bookings({
   const [filter, select] = useState("");
   const [busy, wait] = useState(false);
   const [msg, say] = useState("");
-  const [quote, show] = useState(false);
+  const [quote, show] = useState<boolean | "payment">(false);
   async function load() {
     const r = await fetch("/api/bookings", { cache: "no-store" });
     if (!r.ok) throw Error();
@@ -205,6 +207,8 @@ export function Bookings({
   if (b && quote)
     return (
       <Quotes
+        initialPayment={quote === "payment"}
+        backLabel="Back to booking"
         enquiry={b.enquiry_id}
         back={() => {
           show(false);
@@ -245,6 +249,9 @@ export function Bookings({
         {message}
         <div className="row">
           <h2>Event bookings</h2>
+          <button className="primary" onClick={newBooking}>
+            New booking
+          </button>
           <button onClick={refresh}>Refresh</button>
           <button className="primary" onClick={calendar}>
             <CalendarDays />
@@ -286,7 +293,7 @@ export function Bookings({
                     ? "Agreement pending"
                     : "Balance · " + money(x, x.agreed - x.paid)}
               </p>
-              <button onClick={() => navigate(x.id)}>
+              <button className="primary" onClick={() => navigate(x.id)}>
                 View booking <ArrowRight />
               </button>
             </div>
@@ -333,6 +340,42 @@ export function Bookings({
               </div>
             ))}
         </div>
+        {index < 4 && (
+          <div className="bookingGuide">
+            <strong>
+              {
+                [
+                  "Prepare the event",
+                  "Finish preparation",
+                  "Event in progress",
+                  "Settle the booking",
+                ][index]
+              }
+            </strong>
+            <p>
+              {tasks.filter((t) => t.done).length} of {tasks.length} tasks
+              complete ·{" "}
+              {stock.filter((s) => s.issued_at && !s.settled_at).length} item
+              types still issued
+            </p>
+            <div className="bookingActions">
+              {index < 2 && <a href="#preparation">Assign tasks</a>}
+              <a href="#equipment">
+                {index < 2 ? "Reserve or issue equipment" : "Check returns"}
+              </a>
+              {b.agreed !== null && b.paid < b.agreed && (
+                <button
+                  onClick={() => {
+                    show("payment");
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  Collect balance · {money(b, b.agreed - b.paid)}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {reasons.map((r) => (
           <p key={r}>{r}</p>
         ))}
@@ -404,7 +447,7 @@ export function Bookings({
       </article>
       <article className="card record">
         <div className="row">
-          <h2>Preparation tasks</h2>
+          <h2 id="preparation">Preparation tasks</h2>
           <button onClick={staffPage}>Manage staff & assignments</button>
         </div>
         {!tasks.length && <p>No tasks assigned.</p>}
@@ -454,7 +497,7 @@ export function Bookings({
         )}
       </article>
       <article className="card record">
-        <h2>Equipment & supplies</h2>
+        <h2 id="equipment">Equipment & supplies</h2>
         {!stock.length && <p>No items allocated.</p>}
         {index < 2 && (
           <EquipmentPicker

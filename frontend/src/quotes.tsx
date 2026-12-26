@@ -68,15 +68,19 @@ function Identity({ info }: { info: EventInfo }) {
   );
 }
 export function Quotes({
+  backLabel = "Back to enquiries",
+  initialPayment = false,
   enquiry,
   back,
   schedule,
 }: {
   enquiry: string;
   back: () => void;
+  backLabel?: string;
+  initialPayment?: boolean;
   schedule?: () => void;
 }) {
-  const [payments, showPayments] = useState(false);
+  const [payments, showPayments] = useState(initialPayment);
   const url = "/api/quotes/" + enquiry;
   const [data, set] = useState<Data>();
   const [index, select] = useState(0);
@@ -103,7 +107,7 @@ export function Quotes({
   if (!data)
     return (
       <section>
-        <button onClick={back}>Back to enquiries</button>
+        <button onClick={back}>{backLabel}</button>
         <p>{message || "Loading quotations…"}</p>
       </section>
     );
@@ -197,11 +201,34 @@ export function Quotes({
     <div className="quotes">
       <button disabled={busy} onClick={back}>
         <ArrowLeft />
-        Back to enquiries
+        {backLabel}
       </button>
       {message && <p role="status">{message}</p>}
       {mode === "view" ? (
         <>
+          {schedule && data.event.status !== "Closed" && (
+            <div className="bookingGuide">
+              <strong>
+                {latest?.accepted_at
+                  ? "Price agreed"
+                  : q
+                    ? "Review your offer"
+                    : "Prepare the quotation"}
+              </strong>
+              <p>
+                {latest?.accepted_at
+                  ? latest.offered_total === 0
+                    ? "No advance is required. Review the dates to confirm."
+                    : "Open Payments & receipts to check payments or record an advance, then review the booking."
+                  : "Mark the latest offer agreed only after the customer accepts. This locks the price."}
+              </p>
+              {latest?.accepted_at && latest.offered_total === 0 && (
+                <button className="primary" onClick={schedule}>
+                  Review booking
+                </button>
+              )}
+            </div>
+          )}
           <div className="row toolbar">
             <h2>Quotations</h2>
             {latest?.accepted_at && (

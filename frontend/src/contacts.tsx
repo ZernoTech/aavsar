@@ -36,16 +36,18 @@ const today = () =>
   new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
 
 export function Contacts({
+  starting = false,
   inventory,
   schedule,
 }: {
+  starting?: boolean;
   inventory?: Inventory;
   schedule: (id: string) => void;
 }) {
   const [data, set] = useState<Data>();
   const [quote, setQuote] = useState("");
   const [edit, open] = useState<Editor>();
-  const [tab, select] = useState("Customers");
+  const [tab, select] = useState(starting ? "Enquiries" : "Customers");
   const [search, query] = useState("");
   const [filter, choose] = useState("");
   const [person, focusPerson] = useState("");
@@ -128,6 +130,10 @@ export function Contacts({
       const result = edit.item ? null : await res.json();
       await load();
       switchTab(edit.type === "customers" ? "Customers" : "Enquiries");
+      if (edit.type === "enquiries") {
+        focusPerson(edit.customerId);
+        window.scrollTo(0, 0);
+      }
       if (edit.type === "customers" && result) {
         show({ type: "enquiries", customerId: result.id });
         say("Customer saved. Add an enquiry now or return to the list.");
@@ -135,7 +141,7 @@ export function Contacts({
         say(
           edit.type === "customers"
             ? "Customer updated."
-            : "Enquiry saved. No dates have been reserved.",
+            : "Enquiry saved. Check availability to start the booking.",
         );
     } catch {
       say(
@@ -254,7 +260,8 @@ export function Contacts({
                   required
                   maxLength={150}
                   name="event"
-                  placeholder="Wedding reception"
+                  autoComplete="off"
+                  placeholder="e.g. Wedding reception"
                   defaultValue={current?.event_name}
                 />
               </label>
@@ -377,6 +384,24 @@ export function Contacts({
               Add customer
             </button>
           </div>
+          {starting && (
+            <div className="bookingGuide">
+              <strong>Start with a customer enquiry</strong>
+              <p>
+                Choose an open enquiry below. For a returning customer, find
+                their name and select New enquiry. For a first visit, select Add
+                customer.
+              </p>
+              <div className="bookingActions">
+                <button onClick={() => switchTab("Customers")}>
+                  Find customer
+                </button>
+                <button onClick={() => switchTab("Enquiries")}>
+                  Find enquiry
+                </button>
+              </div>
+            </div>
+          )}
           <div className="tabs">
             {["Customers", "Enquiries", "Follow-ups"].map((name) => (
               <button
@@ -439,7 +464,7 @@ export function Contacts({
                   <p>
                     <a href={"tel:" + c.phone}>{c.phone}</a> {c.email}
                   </p>
-                  <div className="row">
+                  <div className="bookingActions">
                     <button
                       onClick={() => {
                         switchTab("Enquiries");
@@ -449,6 +474,7 @@ export function Contacts({
                       View enquiries
                     </button>
                     <button
+                      className="primary"
                       onClick={() =>
                         show({ type: "enquiries", customerId: c.id })
                       }
@@ -481,11 +507,12 @@ export function Contacts({
               {leads.map((e) => (
                 <section className="record card" key={e.id}>
                   <div className="row">
-                    <h2>{e.event_name}</h2>
+                    <h2>
+                      {customer(e.customer_id)?.name} · {e.event_name}
+                    </h2>
                     <strong>{e.status}</strong>
                   </div>
                   <p>
-                    {customer(e.customer_id)?.name} ·{" "}
                     <a href={"tel:" + customer(e.customer_id)?.phone}>
                       {customer(e.customer_id)?.phone}
                     </a>{" "}
@@ -497,27 +524,30 @@ export function Contacts({
                   </p>
                   <p>{linked(e.id).map(roomName).join(", ")}</p>
                   <p>{e.notes}</p>
-                  <button
-                    onClick={() => {
-                      setQuote(e.id);
-                      window.scrollTo(0, 0);
-                    }}
-                  >
-                    Quotations
-                  </button>
-                  <div className="row">
-                    {e.follow_up ? (
+                  {e.follow_up && (
+                    <p>
                       <strong className={due(e) ? "due" : ""}>
                         Follow up {pretty(e.follow_up)}
                       </strong>
-                    ) : (
-                      <span />
-                    )}
+                    </p>
+                  )}
+                  <div className="bookingActions">
                     {e.status !== "Closed" && e.status !== "Booked" && (
-                      <button onClick={() => schedule(e.id)}>
+                      <button
+                        className="primary"
+                        onClick={() => schedule(e.id)}
+                      >
                         Check availability
                       </button>
                     )}
+                    <button
+                      onClick={() => {
+                        setQuote(e.id);
+                        window.scrollTo(0, 0);
+                      }}
+                    >
+                      Quotations
+                    </button>
                     {e.status !== "Booked" && (
                       <button
                         onClick={() =>

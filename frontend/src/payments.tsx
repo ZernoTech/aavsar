@@ -151,6 +151,12 @@ export function Payments({
     return (
       <div className="quotes payments">
         <div className="toolbar">
+          {schedule && !closed && (
+            <button className="primary" onClick={schedule}>
+              <CalendarDays />
+              Review booking
+            </button>
+          )}
           <button onClick={() => view(undefined)}>
             <ArrowLeft />
             Payment history
@@ -216,9 +222,15 @@ export function Payments({
           Refresh history
         </button>
         {schedule && !closed && (
-          <button disabled={busy} onClick={schedule}>
+          <button
+            className="primary"
+            disabled={busy || uncertain}
+            onClick={schedule}
+          >
             <CalendarDays />
-            Check availability
+            {ledger && (ledger.paid > 0 || quote.offered_total === 0)
+              ? "Review booking"
+              : "Check availability"}
           </button>
         )}
       </div>

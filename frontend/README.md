@@ -26,6 +26,14 @@ Use **Space type**, **Minimum guests** and **Facility** together to narrow the l
 
 Existing halls start as Banquet hall. Use **Edit** to change the type, capacity and facilities. The record keeps its ID, rental rates, packages, time slots and archive state. The supported types are banquet hall, lawn, conference room, function room, room, terrace and other event space. Facilities describe the space and do not reserve inventory.
 
+## Guided booking
+
+1. Choose **New booking** from Overview, Bookings or Calendar. Use an existing enquiry, choose **Find customer** for returning customers or **Add customer** for first-time visitors.
+2. Save the enquiry with an event name, both dates, guest count and preferred spaces. Select **Check availability** on its card. Aavsar checks preselected spaces automatically. Change the selection or times and check again if needed.
+3. When the spaces are free, follow **Open quotations** or **Review quotation**. Create or negotiate the price, then **Mark agreed** only after acceptance. Use **Payments & receipts** for an actual advance. A zero price needs no payment.
+4. From the receipt, choose **Review booking**. The guided review keeps your selected spaces and times while you work on the quote and payment. It rechecks availability. Leaving this flow or reloading resets unsaved calendar choices.
+5. Review the dates, spaces and balance. **Confirm booking** is the step that reserves the spaces. Use **Open confirmed booking** for staff tasks, stock and settlement.
+
 ## Customers and enquiries
 
 1. Sign in as an owner and open **Customers**. Search by name, phone digits or email before adding a contact.

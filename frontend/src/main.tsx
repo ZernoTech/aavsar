@@ -240,9 +240,15 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
   const { data, error, reload } = useInventory();
   const [page, go] = useState(0);
   const [msg, say] = useState("");
+  const [starting, startBooking] = useState(false);
+  function newBooking() {
+    nav(2);
+    startBooking(true);
+  }
   const [initialLead, setLead] = useState("");
   const [bookingId, setBookingId] = useState("");
   function nav(i: number) {
+    startBooking(false);
     setBookingId("");
     setLead("");
     go(i);
@@ -322,6 +328,11 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                       ? "Manage your locations, spaces and guest capacity."
                       : "Let’s get your venue ready for bookings."}
                   </p>
+                  {hasVenues && (
+                    <button className="gold" onClick={newBooking}>
+                      New booking <ArrowRight />
+                    </button>
+                  )}{" "}
                   <button className="gold" onClick={() => nav(1)}>
                     {hasVenues ? "Manage venues" : "Set up venue"}
                     <ArrowRight />
@@ -377,6 +388,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
             ))}
           {page === 2 && (
             <Contacts
+              starting={starting}
               inventory={data}
               schedule={(id) => {
                 nav(3);
@@ -385,10 +397,19 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
             />
           )}
           {page === 3 && data && (
-            <Calendar inventory={data} initial={initialLead} />
+            <Calendar
+              inventory={data}
+              initial={initialLead}
+              view={(id) => {
+                nav(4);
+                setBookingId(id);
+              }}
+              newBooking={newBooking}
+            />
           )}
           {page === 4 && (
             <Bookings
+              newBooking={newBooking}
               staffPage={() => nav(6)}
               initialId={bookingId}
               calendar={() => nav(3)}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Quotes } from "./quotes";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import type { Inventory } from "./venues";
 
@@ -54,12 +55,53 @@ async function post(path: string, body: object) {
   });
 }
 export function Calendar({
+  view,
+  newBooking,
   inventory,
   initial,
 }: {
   inventory: Inventory;
+  view: (id: string) => void;
+  newBooking: () => void;
   initial: string;
 }) {
+  const [step, openStep] = useState<"quote" | "payment">();
+  const [confirmedId, confirmed] = useState("");
+  const [auto, recheck] = useState(false);
+  const [check, setCheck] = useState<{
+    next: "quote" | "agreement" | "payment" | "confirm";
+    total?: number;
+    currency?: string;
+    paid?: number;
+  }>();
+  async function checkPrice(id: string) {
+    const q = await fetch("/api/quotes/" + id, { cache: "no-store" });
+    if (!q.ok) throw Error();
+    const latest = (await q.json()).history[0];
+    if (!latest) {
+      setCheck({ next: "quote" });
+      return;
+    }
+    const total = Number(latest.offered_total),
+      currency = latest.currency;
+    if (!latest.accepted_at) {
+      setCheck({ next: "agreement", total, currency });
+      return;
+    }
+    if (total === 0) {
+      setCheck({ next: "confirm", total, currency, paid: 0 });
+      return;
+    }
+    const r = await fetch("/api/payments/" + id, { cache: "no-store" });
+    if (!r.ok) throw Error();
+    const { paid } = await r.json();
+    setCheck({
+      next: Number(paid) > 0 ? "confirm" : "payment",
+      total,
+      currency,
+      paid: Number(paid),
+    });
+  }
   const [day, pick] = useState(today);
   const [filter, filterBy] = useState("");
   const [directory, setDirectory] = useState<Directory>();
@@ -84,6 +126,9 @@ export function Calendar({
   };
   function changeLead(id: string, data = directory) {
     select(id);
+    confirmed("");
+    setCheck(undefined);
+    recheck(!!id);
     result(undefined);
     say("");
     const e = data?.enquiries.find((x) => x.id === id);
@@ -139,6 +184,12 @@ export function Calendar({
       live = false;
     };
   }, [version]);
+  useEffect(() => {
+    if (!auto) return;
+    recheck(false);
+    if (lead && spaces.length && start && end && end > start)
+      void submit(false);
+  }, [auto]);
   const dateRows = (d: string) =>
     (rows ?? []).filter(
       (r) =>
@@ -172,10 +223,11 @@ export function Calendar({
     say("");
     try {
       const r = await post(confirming ? "/confirm/" + lead : "/check", body);
-      if (r.status === 412) {
-        say(
-          "Open Customers → Enquiries → Quotations. Mark the quote agreed and record the advance before confirming.",
-        );
+      if (confirming && r.status === 412) {
+        result(undefined);
+        setCheck(undefined);
+        recheck(true);
+        say("Check the agreed price and advance before confirming.");
         return;
       }
       if (r.status === 409) {
@@ -188,12 +240,19 @@ export function Calendar({
       }
       if (!r.ok) throw Error();
       if (confirming) {
+        confirmed((await r.json()).id);
         close();
+        window.scrollTo(0, 0);
         pick(start.slice(0, 10));
         filterBy("");
         reload((v) => v + 1);
         say("Booking confirmed for all selected spaces.");
-      } else result(await r.json());
+      } else {
+        const hits = await r.json();
+        setCheck(undefined);
+        if (!hits.length && lead) await checkPrice(lead);
+        result(hits);
+      }
     } catch {
       result(undefined);
       say("Could not verify the reservation. Refresh before retrying.");
@@ -213,6 +272,7 @@ export function Calendar({
     wait(true);
     try {
       if (!(await post("/" + row.id + "/cancel", {})).ok) throw Error();
+      if (confirmedId === row.id) confirmed("");
       say("Booking cancelled. Its reservations have been released.");
       reload((v) => v + 1);
     } catch {
@@ -223,13 +283,55 @@ export function Calendar({
       wait(false);
     }
   }
+  function resume() {
+    openStep(undefined);
+    result(undefined);
+    setCheck(undefined);
+    recheck(true);
+    window.scrollTo(0, 0);
+  }
+  if (step && lead)
+    return (
+      <Quotes
+        enquiry={lead}
+        initialPayment={step === "payment"}
+        backLabel="Back to booking review"
+        back={resume}
+        schedule={resume}
+      />
+    );
+  const ready =
+    conflicts?.length === 0 && enquiry && options.includes(enquiry) && check;
+  const price = (n: number) =>
+    check?.currency +
+    " " +
+    n.toLocaleString("en-IN", { minimumFractionDigits: 2 });
   return (
     <div className="calendar contacts">
       {message && <p role="status">{message}</p>}
+      {confirmedId && !form && (
+        <div className="bookingGuide">
+          <strong>Next, prepare the event</strong>
+          <p>Assign tasks and reserve equipment for this booking.</p>
+          <button className="primary" onClick={() => view(confirmedId)}>
+            Open confirmed booking
+          </button>
+        </div>
+      )}
       {form ? (
         <section className="card single">
           <small>AVAILABILITY · INDIA TIME</small>
-          <h2>Check spaces</h2>
+          <h2>{enquiry ? "Booking review" : "Check spaces"}</h2>
+          {enquiry && (
+            <p>
+              {
+                directory?.customers.find((c) => c.id === enquiry.customer_id)
+                  ?.name
+              }{" "}
+              · {enquiry.event_name} · {enquiry.guests} guests
+            </p>
+          )}
+          {busy && <p role="status">Checking the booking…</p>}
           <fieldset
             disabled={busy}
             style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
@@ -277,11 +379,30 @@ export function Calendar({
               />
             </label>
             <p>
-              One continuous reservation, including nights. For a full final
-              day, end at midnight the next day.
+              {start &&
+              end &&
+              end > start &&
+              start.endsWith("T00:00") &&
+              end.endsWith("T00:00") ? (
+                <strong>
+                  {(Date.parse(end.slice(0, 10)) -
+                    Date.parse(start.slice(0, 10))) /
+                    86400000}{" "}
+                  {start.slice(0, 10) === shift(end.slice(0, 10), -1)
+                    ? "full day"
+                    : "full days"}{" "}
+                  · {fmt(start.slice(0, 10))} through{" "}
+                  {fmt(shift(end.slice(0, 10), -1))}.{" "}
+                </strong>
+              ) : null}
+              The space is reserved continuously until the end time. For a full
+              final day, choose midnight the following day.
             </p>
             <fieldset className="facilities">
               <legend>Spaces</legend>
+              {active.length > 0 && !spaces.length && (
+                <p>Select one or more spaces to check dates.</p>
+              )}
               {!active.length && (
                 <p>Add an active space under Venues & spaces first.</p>
               )}
@@ -303,6 +424,12 @@ export function Calendar({
               ))}
             </fieldset>
           </fieldset>
+          {!!conflicts?.length && (
+            <p role="alert">
+              These dates overlap another booking. Change the times or choose a
+              different space, then check again.
+            </p>
+          )}
           {conflicts && (
             <>
               {spaces.map((id) => {
@@ -329,14 +456,63 @@ export function Calendar({
             </>
           )}
           <div className="row" style={{ marginTop: 16 }}>
-            {conflicts?.length === 0 && enquiry && options.includes(enquiry) ? (
-              <button
-                disabled={busy}
-                className="primary"
-                onClick={() => submit(true)}
-              >
-                Confirm booking
-              </button>
+            {ready ? (
+              <div className="bookingGuide review">
+                <strong>
+                  {check.next === "quote"
+                    ? "Next, create a quotation"
+                    : check.next === "agreement"
+                      ? "Next, agree the quotation"
+                      : check.next === "payment"
+                        ? "Next, record the advance"
+                        : "Ready to confirm"}
+                </strong>
+                {check.total !== undefined && (
+                  <p>
+                    {check.next === "agreement" ? "Offered" : "Agreed"}{" "}
+                    {price(check.total)}
+                    {check.paid !== undefined &&
+                      " · Paid " +
+                        price(check.paid) +
+                        " · Balance " +
+                        price(check.total - check.paid)}
+                  </p>
+                )}
+                {check.next === "confirm" ? (
+                  <>
+                    <p>
+                      {spaces.map(name).join(", ")} · {fmt(start)} → {fmt(end)}{" "}
+                      IST
+                    </p>
+                    <p>
+                      Confirming reserves all selected spaces for this entire
+                      period.
+                    </p>
+                    <button
+                      disabled={busy}
+                      className="primary"
+                      onClick={() => submit(true)}
+                    >
+                      Confirm booking
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => {
+                      openStep(check.next === "payment" ? "payment" : "quote");
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    {check.next === "payment"
+                      ? "Record advance"
+                      : check.next === "agreement"
+                        ? "Review quotation"
+                        : "Open quotations"}
+                  </button>
+                )}
+              </div>
             ) : (
               <button
                 disabled={busy || !spaces.length}
@@ -355,6 +531,7 @@ export function Calendar({
         <>
           <div className="row bar">
             <h2>Booking calendar</h2>
+            <button onClick={newBooking}>New booking</button>
             <button
               className="primary"
               disabled={!directory || busy}
@@ -482,6 +659,9 @@ export function Calendar({
                         .map((x) => name(x.hall_id))
                         .join(", ")}
                     </p>
+                    <button className="primary" onClick={() => view(r.id)}>
+                      View booking
+                    </button>
                     {(!r.stage ||
                       ["Confirmed", "Preparing"].includes(r.stage)) && (
                       <button disabled={busy} onClick={() => cancel(r)}>
