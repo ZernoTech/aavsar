@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfEnvironmentVariable(named="AAVSAR_TEST_FIXTURES", matches="true")
 class OwnerFlowTests {
     @Value("${local.server.port}") int port;
-    String otherStaff;
+    String otherStaff,otherRole;
     HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
     JsonMapper json = new JsonMapper();
 
@@ -398,6 +398,25 @@ class OwnerFlowTests {
         }
         client=ownerClient;
         assertEquals(4,json.readTree(api("GET","/bookings/security",null,200)).get("history").size());
+        String customBody="{\"name\":\"Floor lead\",\"team\":true,\"stock\":true,\"collections\":false}";
+        if(otherRole!=null) api("PUT",changeRole,change.formatted("STAFF",otherRole),409);
+        api("POST","/bookings/roles",customBody,200);
+        api("POST","/bookings/roles",customBody,409);
+        api("POST","/bookings/roles",customBody.replace("Floor lead","Owner"),400);
+        var customRoles=json.readTree(api("GET","/bookings/security",null,200)).get("custom");
+        assertEquals(1,customRoles.size());
+        otherRole=customRoles.get(0).get("code").asString();
+        api("PUT",changeRole,change.formatted("STAFF",otherRole),200);
+        client=employeeClient;
+        call("me",null,403);
+        call("login",credentials,204);
+        var combined=json.readTree(call("me",null,200).body());
+        assertEquals("Floor lead",combined.get("role_name").asString());
+        assertTrue(combined.get("stock").isArray());
+        assertTrue(combined.get("collections").isNull());
+        assertEquals(1,combined.get("tasks").size());
+        api("POST","/bookings/roles",customBody,403);
+        client=ownerClient;
         api("POST",access+"revoke","{}",200);
         client=employeeClient;
         call("me",null,403);

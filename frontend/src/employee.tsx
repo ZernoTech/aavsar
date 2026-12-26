@@ -5,6 +5,8 @@ export type EmployeeProfile = {
   name: string;
   business_name: string;
   role_code: Role;
+  role_name?: string;
+  team?: boolean;
   stock?:
     { name: string; unit: string; usable: number; issued: number }[] | null;
   collections?:
@@ -78,7 +80,10 @@ export function Employee({
           Sign out
         </button>
       </div>
-      <small>{roles[profile.role_code].name} workspace</small>
+      <small>
+        {profile.role_name ?? roles[profile.role_code]?.name ?? "Staff"}{" "}
+        workspace
+      </small>
       <h1>{profile.name}</h1>
       {profile.stock && (
         <section className="card">
@@ -117,7 +122,9 @@ export function Employee({
       )}
       <section className="card">
         <h2>
-          {profile.role_code === "EVENT_MANAGER" ? "Team tasks" : "My tasks"}
+          {(profile.team ?? profile.role_code === "EVENT_MANAGER")
+            ? "Team tasks"
+            : "My tasks"}
         </h2>
         <p role="status">
           {overdue} overdue · {due} due today · {open.length} open
@@ -153,7 +160,7 @@ export function Employee({
           </small>
           <h2>{t.title}</h2>
           <strong>{t.event}</strong>
-          {profile.role_code === "EVENT_MANAGER" && (
+          {(profile.team ?? profile.role_code === "EVENT_MANAGER") && (
             <p>Assigned to {t.assignee}</p>
           )}
           <p>

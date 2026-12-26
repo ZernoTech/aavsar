@@ -713,6 +713,11 @@ for (const width of [1366, 390]) {
     await expect(page.getByText("Run report")).toBeHidden();
     await expect(page.getByText("Due INR 40,000.00")).toBeVisible();
     await page.emulateMedia({ media: "screen" });
+    let custom: any[] = [];
+    await page.route("**/api/bookings/roles", (r) => {
+      custom = [{ ...r.request().postDataJSON(), code: "custom1" }];
+      return r.fulfill({ status: 200 });
+    });
     let teamRole = "STAFF",
       ended = false;
     await page.route("**/api/bookings/staff/a1/sign-out", (r) => {
@@ -734,6 +739,7 @@ for (const width of [1366, 390]) {
             },
           ],
           history: [],
+          custom,
           activity: ended
             ? [
                 {
@@ -752,10 +758,17 @@ for (const width of [1366, 390]) {
       return route.fulfill({ status: 200 });
     });
     await page.getByRole("navigation").getByText("Users & security").click();
-    await page.getByLabel("Access role").selectOption("EVENT_MANAGER");
+    await page.getByText("Create custom role").click();
+    await page.getByLabel("Role name").fill("Floor lead");
+    await page.getByLabel("View stock counts").check();
+    await page.getByLabel("View and complete team tasks").check();
+    await page.getByRole("button", { name: "Create role" }).click();
+    await expect(page.getByText(/Role created/)).toBeVisible();
+    expect(custom[0].collections).toBe(false);
+    await page.getByLabel("Access role").selectOption("custom1");
     page.once("dialog", (d) => d.accept());
     await page.getByRole("button", { name: "Save role" }).click();
-    await expect(page.getByText("Current role · Event manager")).toBeVisible();
+    await expect(page.getByText("Current role · Floor lead")).toBeVisible();
     page.once("dialog", (d) => d.accept());
     await page.getByText("Sign out all devices").click();
     await page.getByText("Employee sign-in activity").click();

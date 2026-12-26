@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export const roles = {
+export const roles: Record<string, { name: string; description: string }> = {
   STAFF: { name: "Staff", description: "View and complete assigned tasks." },
   EVENT_MANAGER: {
     name: "Event manager",
@@ -30,6 +30,13 @@ type Member = {
 };
 type RecordSet = {
   members: Member[];
+  custom?: {
+    code: string;
+    name: string;
+    team: boolean;
+    stock: boolean;
+    collections: boolean;
+  }[];
   activity: {
     staff_id: string;
     name: string;
@@ -53,6 +60,55 @@ export function Security({
   staff: () => void;
 }) {
   const [data, set] = useState<RecordSet>();
+  const catalogue = { ...roles };
+  for (const c of data?.custom ?? []) {
+    catalogue[c.code] = {
+      name: c.name,
+      description: [
+        c.team
+          ? "View and complete team tasks."
+          : "View and complete assigned tasks.",
+        c.stock && "View stock counts.",
+        c.collections && "View month-to-date collections.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    };
+  }
+  const [feedback, report] = useState("");
+  async function create(form: HTMLFormElement) {
+    const fields = new FormData(form);
+    wait(true);
+    report("");
+    try {
+      const { token } = await (await fetch("/api/auth/csrf")).json();
+      const res = await fetch("/api/bookings/roles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": token },
+        body: JSON.stringify({
+          name: fields.get("name"),
+          team: fields.has("team"),
+          stock: fields.has("stock"),
+          collections: fields.has("collections"),
+        }),
+      });
+      if (res.status === 409) return report("That role name is already taken.");
+      if (res.status === 400)
+        return report(
+          "Choose a unique name of 2–50 characters. Built-in names are reserved.",
+        );
+      if (!res.ok) throw Error();
+      await load();
+      form.reset();
+      report(
+        "Role created. Choose it under Access role for an employee below.",
+      );
+    } catch {
+      report("Could not verify creation. Refresh and check the role list.");
+    } finally {
+      wait(false);
+    }
+  }
   const [message, say] = useState("");
   const [busy, wait] = useState(false);
   const [query, search] = useState("");
@@ -108,11 +164,11 @@ export function Security({
           " (" +
           m.login_id +
           ") from " +
-          roles[m.role].name +
+          catalogue[m.role].name +
           " to " +
-          roles[next].name +
+          catalogue[next].name +
           "? " +
-          roles[next].description +
+          catalogue[next].description +
           " They will need to sign in again.",
       )
     )
@@ -131,7 +187,7 @@ export function Security({
       say(
         m.name +
           " now has the " +
-          roles[next].name +
+          catalogue[next].name +
           " role. Ask them to sign in again.",
       );
     } catch {
@@ -143,7 +199,7 @@ export function Security({
     }
   }
   const visible = data?.members.filter((m) =>
-    [m.name, m.job, m.login_id, roles[m.role].name]
+    [m.name, m.job, m.login_id, catalogue[m.role].name]
       .join(" ")
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
@@ -168,8 +224,62 @@ export function Security({
         </button>
       </div>
       <details className="card">
+        <summary>Create custom role</summary>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void create(e.currentTarget);
+          }}
+        >
+          <label>
+            Role name
+            <input
+              name="name"
+              required
+              minLength={2}
+              maxLength={50}
+              placeholder="Floor lead"
+            />
+          </label>
+          <p>
+            All roles include assigned tasks. Choose extra permissions for this
+            business.
+          </p>
+          {Object.entries({
+            team: "View and complete team tasks",
+            stock: "View stock counts",
+            collections: "View monthly collection totals",
+          }).map(([key, label]) => (
+            <label
+              key={key}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                marginBottom: 14,
+              }}
+            >
+              <input
+                type="checkbox"
+                style={{ width: 20, height: 20, minHeight: 20 }}
+                name={key}
+              />
+              {label}
+            </label>
+          ))}
+          <p>
+            Saved roles are fixed. To change permissions, create another role
+            and reassign staff.
+          </p>
+          <button className="primary" disabled={busy}>
+            Create role
+          </button>
+          <p role="status">{feedback}</p>
+        </form>
+      </details>
+      <details className="card">
         <summary>Compare role permissions</summary>
-        {Object.values(roles).map((r) => (
+        {Object.values(catalogue).map((r) => (
           <p key={r.name}>
             <strong>{r.name}</strong> · {r.description}
           </p>
@@ -209,7 +319,7 @@ export function Security({
             </p>
             {enabled ? (
               <>
-                <strong>Current role · {roles[m.role].name}</strong>
+                <strong>Current role · {catalogue[m.role].name}</strong>
                 <div className="tools">
                   <label>
                     Access role
@@ -220,7 +330,7 @@ export function Security({
                         choose({ id: m.id, role: e.target.value as Role })
                       }
                     >
-                      {Object.entries(roles).map(([key, r]) => (
+                      {Object.entries(catalogue).map(([key, r]) => (
                         <option key={key} value={key}>
                           {r.name}
                         </option>
@@ -235,7 +345,7 @@ export function Security({
                     Save role
                   </button>
                 </div>
-                <p>{roles[next].description}</p>
+                <p>{catalogue[next].description}</p>
                 <button
                   disabled={busy}
                   className="link"
@@ -287,7 +397,7 @@ export function Security({
             {h.name} · #{h.staff_id.slice(0, 6)}
           </strong>
           <span>
-            {roles[h.old_role].name} → {roles[h.new_role].name}
+            {catalogue[h.old_role].name} → {catalogue[h.new_role].name}
           </span>
           <small>
             Owner #{h.actor.slice(0, 6)} ·{" "}

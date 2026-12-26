@@ -246,10 +246,26 @@ public class BookingController {
 
     record RoleChange(@NotBlank String expected,@NotBlank String role) {}
 
+    record BusinessRole(@NotBlank @Size(max=50) String name, boolean team, boolean stock, boolean collections) {}
+
+    @PostMapping("/roles")
+    public void createRole(Principal principal,@Valid @RequestBody BusinessRole role) {
+        authorize(principal);
+        String name=role.name().strip().replaceAll("\\s+"," ");
+        if(name.length()<2 || Set.of("owner","staff","event manager","stock viewer","accounts viewer")
+                .contains(name.toLowerCase(Locale.ROOT)))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        require(db.update("""
+            insert into business_roles(name,team,stock,collections) values(?,?,?,?)
+            on conflict do nothing
+            """,name,role.team(),role.stock(),role.collections())==1);
+    }
+
     @GetMapping("/security")
     public Map<String,Object> security(Principal principal) {
         authorize(principal);
-        return Map.of("members",db.queryForList("""
+        return Map.of("custom",db.queryForList("select code,name,team,stock,collections from business_roles order by name"),
+            "members",db.queryForList("""
             select s.id,s.name,s.job,s.active,a.login_id,a.access_state,coalesce(r.access_role,'STAFF') as role
             from venue_staff s left join public.staff_roles() r on r.person=s.id
             left join lateral public.manage_staff_access(s.id,'status') a on true
@@ -274,7 +290,8 @@ public class BookingController {
     @PutMapping("/staff/{id}/role")
     public void role(Principal principal,@PathVariable UUID id,@Valid @RequestBody RoleChange changes) {
         authorize(principal);
-        if (!Set.of("STAFF","EVENT_MANAGER","STOCK_VIEWER","ACCOUNTS_VIEWER").contains(changes.role()))
+        if (!Set.of("STAFF","EVENT_MANAGER","STOCK_VIEWER","ACCOUNTS_VIEWER").contains(changes.role())
+                && !changes.role().matches("[0-9a-f-]{36}"))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         require(Boolean.TRUE.equals(db.queryForObject("select public.set_staff_role(?,?,?)",
                 Boolean.class,id,changes.expected(),changes.role())));
