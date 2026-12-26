@@ -106,7 +106,13 @@ export type Data = {
   tasks: Task[];
   items: { id: string; name: string; quantity: number }[];
   stock: Stock[];
-  history: { booking_id: string; stage: string; changed_at: string }[];
+  history: {
+    booking_id: string;
+    stage: string;
+    changed_at: string;
+    actor_name?: string;
+    staff_actor?: string;
+  }[];
 };
 const money = (b: Booking, n: number) =>
   b.currency
@@ -360,6 +366,11 @@ export function Bookings({
             .map((h) => (
               <div key={h.stage}>
                 <strong>{h.stage}</strong>
+                {h.staff_actor && (
+                  <p>
+                    By {h.actor_name} · #{h.staff_actor.slice(0, 6)}
+                  </p>
+                )}
                 <p>
                   {new Date(h.changed_at).toLocaleString("en-IN", {
                     timeZone: "Asia/Kolkata",

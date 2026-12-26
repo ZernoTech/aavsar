@@ -46,6 +46,7 @@ type RecordSet = {
     stock: boolean;
     collections: boolean;
     bookings: boolean;
+    manageStages: boolean;
     quotations: boolean;
   }[];
   activity: {
@@ -82,6 +83,7 @@ export function Security({
         c.stock && "View stock counts.",
         c.collections && "View month-to-date collections.",
         c.bookings && "View active bookings.",
+        c.manageStages && "Start preparation, start and complete events.",
         c.quotations && "View quotation totals.",
       ]
         .filter(Boolean)
@@ -102,7 +104,8 @@ export function Security({
           team: f.has("team"),
           stock: f.has("stock"),
           collections: f.has("collections"),
-          bookings: f.has("bookings"),
+          bookings: f.has("bookings") || f.has("manageStages"),
+          manageStages: f.has("manageStages"),
           quotations: f.has("quotations"),
         }
       : {
@@ -110,6 +113,7 @@ export function Security({
           stock: c.stock,
           collections: c.collections,
           bookings: c.bookings,
+          manageStages: c.manageStages,
           quotations: c.quotations,
         };
     const affected = data?.members.filter((m) => m.role === c.code).length ?? 0;
@@ -118,6 +122,9 @@ export function Security({
       flags.stock ? "Stock visible" : "Stock hidden",
       flags.collections ? "Collections visible" : "Collections hidden",
       flags.bookings ? "Bookings visible" : "Bookings hidden",
+      flags.manageStages
+        ? "Can start preparation, start and complete events"
+        : "No booking changes",
       flags.quotations ? "Quotation totals visible" : "Quotation totals hidden",
     ].join(" · ");
     if (
@@ -173,7 +180,8 @@ export function Security({
           team: fields.has("team"),
           stock: fields.has("stock"),
           collections: fields.has("collections"),
-          bookings: fields.has("bookings"),
+          bookings: fields.has("bookings") || fields.has("manageStages"),
+          manageStages: fields.has("manageStages"),
           quotations: fields.has("quotations"),
         }),
       });
@@ -300,9 +308,9 @@ export function Security({
       <div className="bookingGuide">
         <strong>Owner · {email}</strong>
         <p>
-          Only the owner manages access, customer records, bookings and
-          payments. Each employee has one role. Their job title does not grant
-          permissions.
+          Only the owner manages access, customer records, booking confirmation,
+          cancellation, closure and payments. Each employee has one role. Their
+          job title does not grant permissions.
         </p>
         <button className="primary" onClick={staff}>
           Manage staff logins
@@ -335,6 +343,8 @@ export function Security({
             stock: "View stock counts",
             collections: "View monthly collection totals",
             bookings: "View active bookings and spaces",
+            manageStages:
+              "Manage booking stages (includes viewing all active bookings)",
             quotations: "View quotation totals and acceptance status",
           }).map(([key, label]) => (
             <label
@@ -365,9 +375,10 @@ export function Security({
         <summary>Compare role permissions</summary>
         <p>
           Everyone can complete assigned tasks. Team access includes tasks
-          assigned to others. Bookings, quotation totals, stock and collections
-          are read-only. Quotation access includes prices even when collections
-          are hidden.
+          assigned to others. Stage managers can start preparation, start events
+          and mark events complete. Quotation totals, stock and collections are
+          read-only. Quotation access includes prices even when collections are
+          hidden.
         </p>
         <div style={{ overflowX: "auto" }}>
           <table className="roleMatrix">
@@ -379,17 +390,26 @@ export function Security({
                 <th scope="col">Monthly collections</th>
                 <th scope="col">Active bookings</th>
                 <th scope="col">Quotation totals</th>
+                <th scope="col">Manage stages</th>
               </tr>
             </thead>
             <tbody>
               {activeRoles.map(([key, r]) => {
                 const c = data?.custom?.find((x) => x.code === key);
                 const flags = c
-                  ? [c.team, c.stock, c.collections, c.bookings, c.quotations]
+                  ? [
+                      c.team,
+                      c.stock,
+                      c.collections,
+                      c.bookings,
+                      c.quotations,
+                      c.manageStages,
+                    ]
                   : [
                       key === "EVENT_MANAGER",
                       key === "STOCK_VIEWER",
                       key === "ACCOUNTS_VIEWER",
+                      false,
                       false,
                       false,
                     ];
@@ -439,6 +459,7 @@ export function Security({
                       "collections",
                       "bookings",
                       "quotations",
+                      "manageStages",
                     ] as const
                   ).map((key) => (
                     <label key={key}>
@@ -453,6 +474,8 @@ export function Security({
                           stock: "View stock counts",
                           collections: "View monthly collection totals",
                           bookings: "View active bookings and spaces",
+                          manageStages:
+                            "Manage booking stages (includes viewing all active bookings)",
                           quotations:
                             "View quotation totals and acceptance status",
                         }[key]

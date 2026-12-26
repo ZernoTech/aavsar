@@ -7,6 +7,7 @@ export type EmployeeProfile = {
   role_code: Role;
   role_name?: string;
   team?: boolean;
+  manage_stages?: boolean;
   bookings?:
     | {
         id: string;
@@ -15,6 +16,7 @@ export type EmployeeProfile = {
         ends: string;
         guests: number;
         stage: string;
+        blocked?: boolean;
         spaces: string;
       }[]
     | null;
@@ -54,6 +56,59 @@ export function Employee({
   refresh: () => Promise<void>;
   exit: () => Promise<void>;
 }) {
+  const [stageMessage, notify] = useState("");
+  const actions: Record<string, [string, string]> = {
+    Confirmed: ["Start preparation", "Preparing"],
+    Preparing: ["Start event", "In progress"],
+    "In progress": ["Complete event", "Completed"],
+  };
+  async function advance(b: NonNullable<EmployeeProfile["bookings"]>[number]) {
+    const [action, stage] = actions[b.stage];
+    if (
+      !window.confirm(
+        action +
+          " for " +
+          b.event_name +
+          "?\n" +
+          b.spaces +
+          " · " +
+          b.starts +
+          " to " +
+          b.ends +
+          " IST\n" +
+          (stage === "Completed"
+            ? "This removes the event from active bookings. The owner handles settlement and closure."
+            : "The new stage will be recorded in booking history."),
+      )
+    )
+      return;
+    wait(true);
+    notify("");
+    try {
+      const { token } = await (await fetch("/api/auth/csrf")).json();
+      const response = await fetch(
+        "/api/employee/bookings/" + b.id + "/stage",
+        {
+          method: "POST",
+          headers: {
+            "X-CSRF-TOKEN": token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ stage }),
+        },
+      );
+      notify(
+        response.ok
+          ? b.event_name + " · " + stage
+          : "Could not change stage. Check the current booking, permissions, tasks and reservations.",
+      );
+      await refresh();
+    } catch {
+      notify("Could not verify the result. Refresh before retrying.");
+    } finally {
+      wait(false);
+    }
+  }
   const [msg, say] = useState("");
   const [busy, wait] = useState(false);
   const [filter, select] = useState("Open");
@@ -110,7 +165,11 @@ export function Employee({
       {profile.bookings && (
         <details className="card" open>
           <summary>Active bookings · {profile.bookings.length}</summary>
-          <p>Read only · Times in IST</p>
+          <p>
+            {profile.manage_stages ? "Manage booking stages" : "Read only"} ·
+            Times in IST
+          </p>
+          <p role="status">{stageMessage}</p>
           {!profile.bookings.length && <p>No active bookings.</p>}
           {profile.bookings.map((b) => (
             <article key={b.id}>
@@ -123,6 +182,23 @@ export function Employee({
               <p>
                 {b.spaces} · {b.guests} guests
               </p>
+              {profile.manage_stages && actions[b.stage] && (
+                <>
+                  {b.blocked && (
+                    <p>
+                      Finish open tasks and ask the owner to issue or release
+                      pending equipment reservations before starting.
+                    </p>
+                  )}
+                  <button
+                    className="primary"
+                    disabled={busy || !!b.blocked}
+                    onClick={() => advance(b)}
+                  >
+                    {actions[b.stage][0]}
+                  </button>
+                </>
+              )}
             </article>
           ))}
         </details>

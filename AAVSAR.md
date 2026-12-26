@@ -4,7 +4,7 @@
 
 Aavsar helps a venue team handle an event from the first enquiry through payment, equipment return and closeout. Customers can continue to negotiate and pay offline. Owners use the management dashboard. Employees sign in to a smaller workspace that reflects their permissions.
 
-**Scope of this edition.** This guide covers the local workspace through Flyway V21. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
+**Scope of this edition.** This guide covers the local workspace through Flyway V22. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
 
 | What you want to do | Start here |
 |---|---|
@@ -218,6 +218,12 @@ Team access allows viewing and completing tasks assigned to others on Confirmed 
 
 **V21 active bookings** show all Confirmed, Preparing and In progress events for the business, with event names, spaces, guest counts and start/end times. **V21 quotation totals** show the latest revision for up to 50 recent enquiries, with offered price, currency, issue time and acceptance status. These are separate permissions. Quotation access exposes pricing even when collections are disabled. Neither grants negotiation, booking confirmation or payment entry.
 
+### V22 booking stage management
+
+Under **Users & security → Manage custom roles**, expand a role and enable **Manage booking stages**. Save and confirm. This includes viewing all active bookings across the business. It starts disabled, even for roles that already have booking access. To remove stage controls while retaining read-only access, leave **View active bookings and spaces** checked.
+
+After signing in again, open **Active bookings**. Check the spaces, event and full date range before confirming each change. **Start preparation** moves Confirmed to Preparing. **Start event** requires all tasks done and all reserved items issued or released. **Complete event** moves In progress to Completed and removes it from the active list. The owner can see the employee in booking history and handles settlement and closure. Employees cannot reverse these changes. Use a disposable booking for training.
+
 ### Edit or remove access
 
 - **Create custom role** starts with assigned tasks. Select only the extras required. Check **Compare role permissions** after saving.
@@ -283,6 +289,7 @@ Flyway versions cover database changes. Frontend work and the pitch deck are tra
 | V19 | Tenant-specific custom roles |
 | V20 | Shared role editing, archival and task history |
 | V21 | Separate employee views for bookings and quotation totals |
+| V22 | Optional staff permission to start preparation, start and complete an event, with employee attribution |
 
 A customer can have many enquiries. Each enquiry can have multiple quote revisions and at most one accepted quote. Payments link to the agreed quotation. Bookings link to enquiries, reserved spaces, stage history, tasks and stock allocations. Staff access links a worker to the business and their effective role. Preserve tenant keys across joins, reports and exports.
 

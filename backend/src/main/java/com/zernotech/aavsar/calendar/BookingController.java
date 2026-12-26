@@ -164,7 +164,8 @@ public class BookingController {
             """,from,to,end,start));
         result.put("spaces",db.queryForList("""
             select v.name as venue,h.name,h.active,
-                   round(coalesce(sum(extract(epoch from least(s.ends,?)-greatest(s.starts,?))),0)/3600,2) as hours
+                   round(coalesce(sum(extract(epoch from least(s.ends,?)-greatest(s.starts,?)))
+                       filter (where s.booking_id is not null),0)/3600,2) as hours
             from halls h join venues v on v.id=h.venue_id
             left join booking_spaces s on s.hall_id=h.id and not s.released and s.starts<? and s.ends>?
             group by v.name,h.name,h.active,h.id order by hours desc,v.name,h.name
@@ -221,7 +222,7 @@ public class BookingController {
                 """),
             "suppliers",db.queryForList("select id,name,contact from stock_suppliers order by name"),
             "recoveries",db.queryForList("select booking_id,item_id,kind,quantity,recorded_at from stock_recoveries order by recorded_at desc"),
-            "history",db.queryForList("select booking_id,stage,changed_at from booking_history order by changed_at"));
+            "history",db.queryForList("select h.booking_id,h.stage,h.changed_at,h.staff_actor,s.name as actor_name from booking_history h left join venue_staff s on s.tenant_id=h.tenant_id and s.id=h.staff_actor order by h.changed_at"));
     }
 
     @PostMapping("/{id}/stage")
@@ -249,7 +250,7 @@ public class BookingController {
 
     record RoleChange(@NotBlank String expected,@NotBlank String role) {}
 
-    record BusinessRole(@NotBlank @Size(max=50) String name, boolean team, boolean stock, boolean collections, Boolean bookings, Boolean quotations) {}
+    record BusinessRole(@NotBlank @Size(max=50) String name, boolean team, boolean stock, boolean collections, Boolean bookings, Boolean quotations, Boolean manageStages) {}
 
     @PostMapping("/roles")
     public void createRole(Principal principal,@Valid @RequestBody BusinessRole role) {
@@ -259,27 +260,27 @@ public class BookingController {
                 .contains(name.toLowerCase(Locale.ROOT)))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         require(db.update("""
-            insert into business_roles(name,team,stock,collections,bookings,quotations) values(?,?,?,?,?,?)
+            insert into business_roles(name,team,stock,collections,bookings,quotations,manage_stages) values(?,?,?,?,?,?,?)
             on conflict do nothing
-            """,name,role.team(),role.stock(),role.collections(),Boolean.TRUE.equals(role.bookings()),Boolean.TRUE.equals(role.quotations()))==1);
+            """,name,role.team(),role.stock(),role.collections(),Boolean.TRUE.equals(role.bookings()) || Boolean.TRUE.equals(role.manageStages()),Boolean.TRUE.equals(role.quotations()),Boolean.TRUE.equals(role.manageStages()))==1);
     }
 
     record PermissionEdit(@Min(1) int revision, @NotNull Boolean team, @NotNull Boolean stock,
-                          @NotNull Boolean collections, @NotNull Boolean archived, @NotNull Boolean bookings, @NotNull Boolean quotations) {}
+                          @NotNull Boolean collections, @NotNull Boolean archived, @NotNull Boolean bookings, @NotNull Boolean quotations, @NotNull Boolean manageStages) {}
 
     @PutMapping("/roles/{code}")
     public void editPermissions(Principal principal,@PathVariable UUID code,@Valid @RequestBody PermissionEdit edit) {
         authorize(principal);
         require(db.update("""
-            update business_roles set team=?,stock=?,collections=?,archived=?,bookings=?,quotations=?
+            update business_roles set team=?,stock=?,collections=?,archived=?,bookings=?,quotations=?,manage_stages=?
             where code=? and revision=? and not archived
-            """,edit.team(),edit.stock(),edit.collections(),edit.archived(),edit.bookings(),edit.quotations(),code.toString(),edit.revision())==1);
+            """,edit.team(),edit.stock(),edit.collections(),edit.archived(),edit.bookings() || edit.manageStages(),edit.quotations(),edit.manageStages(),code.toString(),edit.revision())==1);
     }
 
     @GetMapping("/security")
     public Map<String,Object> security(Principal principal) {
         authorize(principal);
-        return Map.of("custom",db.queryForList("select code,name,team,stock,collections,revision,archived,bookings,quotations from business_roles order by name"),
+        return Map.of("custom",db.queryForList("select code,name,team,stock,collections,revision,archived,bookings,quotations,manage_stages as \"manageStages\" from business_roles order by name"),
             "edits",db.queryForList("select code,actor,before_flags,after_flags,happened_at from role_edits order by happened_at desc limit 50"),
             "members",db.queryForList("""
             select s.id,s.name,s.job,s.active,a.login_id,a.access_state,coalesce(r.access_role,'STAFF') as role

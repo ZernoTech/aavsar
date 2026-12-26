@@ -14,6 +14,16 @@ class EmployeeController {
     private final JdbcTemplate db;
     EmployeeController(JdbcTemplate db) { this.db=db; }
 
+    record StageRequest(String stage) {}
+
+    @PostMapping("/api/employee/bookings/{id}/stage")
+    public void advance(Principal principal,@PathVariable UUID id,@RequestBody StageRequest request) {
+        String[] ids=principal.getName().split(":");
+        if(!Boolean.TRUE.equals(db.queryForObject("select public.employee_advance(?,?,?,?,?)",Boolean.class,
+            UUID.fromString(ids[0]),UUID.fromString(ids[1]),UUID.fromString(ids[2]),id,request.stage())))
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+    }
+
     @PutMapping("/api/employee/tasks/{task}")
     public void finish(Principal principal,@PathVariable UUID task) {
         String[] ids=principal.getName().split(":");

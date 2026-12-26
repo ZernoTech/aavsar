@@ -792,7 +792,7 @@ for (const width of [1366, 390]) {
     await page.getByText("Compare role permissions").click();
     await expect(
       page.getByRole("row", { name: /Floor lead/ }).getByRole("cell"),
-    ).toHaveText(["Yes", "No", "No", "Yes", "No"]);
+    ).toHaveText(["Yes", "No", "No", "Yes", "No", "No"]);
     await page.getByText("Employee sign-in activity").click();
     await expect(page.getByText("Signed out by owner #owner1")).toBeVisible();
     expect(
@@ -942,3 +942,61 @@ for (const schedule of [true, false]) {
     },
   );
 }
+test("Stage manager confirms each step and sees preparation blockers", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let stage = "Confirmed",
+    blocked = false;
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: {
+        id: "s",
+        name: "Manager",
+        role_code: "custom",
+        role_name: "Manager",
+        business_name: "Venue",
+        tasks: [],
+        manage_stages: true,
+        bookings:
+          stage === "Completed"
+            ? []
+            : [
+                {
+                  id: "b",
+                  event_name: "Reception",
+                  spaces: "Hall and lawn",
+                  starts: "2027-04-12 09:00",
+                  ends: "2027-04-14 01:00",
+                  guests: 250,
+                  stage,
+                  blocked,
+                },
+              ],
+      },
+    }),
+  );
+  await page.route("**/api/auth/csrf", (r) =>
+    r.fulfill({ json: { token: "test" } }),
+  );
+  await page.route("**/api/employee/bookings/b/stage", (r) => {
+    stage = r.request().postDataJSON().stage;
+    blocked = stage === "Preparing";
+    return r.fulfill({ status: 200 });
+  });
+  await page.goto("/");
+  page.once("dialog", (d) => d.dismiss());
+  await page.getByText("Start preparation", { exact: true }).click();
+  expect(stage).toBe("Confirmed");
+  page.once("dialog", (d) => d.accept());
+  await page.getByText("Start preparation", { exact: true }).click();
+  await expect(page.getByText("Start event", { exact: true })).toBeDisabled();
+  blocked = false;
+  await page.reload();
+  for (const name of ["Start event", "Complete event"]) {
+    page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name, exact: true }).click();
+  }
+  await expect(page.getByText("No active bookings.")).toBeVisible();
+  expect(stage).toBe("Completed");
+});

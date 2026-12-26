@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfEnvironmentVariable(named="AAVSAR_TEST_FIXTURES", matches="true")
 class OwnerFlowTests {
     @Value("${local.server.port}") int port;
-    String otherStaff,otherRole;
+    String otherStaff,otherRole,otherBooking;
     HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
     JsonMapper json = new JsonMapper();
 
@@ -329,7 +329,11 @@ class OwnerFlowTests {
         String stock=path+"/stock/"+item;
         api("POST",path+"/reserve","{\"item\":\""+item+"\",\"quantity\":21}",409);
         api("POST",path+"/reserve","{\"item\":\""+item+"\",\"quantity\":20}",200);
-        api("POST",path+"/stage","{\"stage\":\"Preparing\"}",200);
+        String stageUrl="/employee"+path+"/stage";
+        String prepare="{\"stage\":\"Preparing\"}";
+        String start="{\"stage\":\"In progress\"}";
+        String finishEvent="{\"stage\":\"Completed\"}";
+        if(otherBooking!=null) api("POST",path+"/stage",prepare,200);
         api("POST",path+"/stage","{\"stage\":\"In progress\"}",409);
         String access=directory+"/"+secondStaff+"/access?action=";
         var invite=json.readTree(api("POST",access+"invite","{}",200));
@@ -399,7 +403,7 @@ class OwnerFlowTests {
         client=ownerClient;
         assertEquals(4,json.readTree(api("GET","/bookings/security",null,200)).get("history").size());
         String customBody="{\"name\":\"Floor lead\",\"team\":true,\"stock\":true,\"collections\":false}";
-        String editBody="{\"revision\":1,\"team\":true,\"stock\":false,\"collections\":false,\"archived\":false,\"bookings\":true,\"quotations\":false}";
+        String editBody="{\"revision\":1,\"team\":true,\"stock\":false,\"collections\":false,\"archived\":false,\"bookings\":true,\"quotations\":false,\"manageStages\":false}";
         if(otherRole!=null) {
             api("PUT",changeRole,change.formatted("STAFF",otherRole),409);
             api("PUT","/bookings/roles/"+otherRole,editBody,409);
@@ -444,6 +448,8 @@ class OwnerFlowTests {
         var schedule=json.readTree(call("me",null,200).body());
         assertTrue(schedule.get("stock").isNull() && schedule.get("quotations").isNull());
         assertEquals(1,schedule.get("bookings").size());
+        assertFalse(schedule.get("manage_stages").asBoolean());
+        api("POST",stageUrl,prepare,409);
         var entry=schedule.get("bookings").get(0);
         assertEquals(booked,entry.get("id").asString());
         assertFalse(entry.has("phone")||entry.has("paid")||entry.has("agreed"));
@@ -464,8 +470,35 @@ class OwnerFlowTests {
         api("GET","/quotes/"+remaining,null,403);
         api("GET","/bookings",null,403);
         client=ownerClient;
+        String manager=editBody.replace(":1,",":3,").replace("manageStages\":false","manageStages\":true");
+        api("PUT",editUrl,manager,200);
+        client=employeeClient;
+        api("POST",stageUrl,prepare,409);
+        call("login",credentials,204);
+        assertTrue(json.readTree(call("me",null,200).body()).get("manage_stages").asBoolean());
+        if(otherBooking==null) api("POST",stageUrl,prepare,200);
+        else api("POST","/employee/bookings/"+otherBooking+"/stage",prepare,409);
+        otherBooking=booked;
+        api("POST",stageUrl,prepare,409);
+        api("POST",stageUrl,finishEvent,409);
+        api("POST",stageUrl,start,409);
+        client=ownerClient;
+        api("POST",stock+"/issue","{}",200);
+        api("POST","/calendar/"+booked+"/cancel","{}",409);
+        client=employeeClient;
+        api("POST",stageUrl,start,200);
+        api("POST",stageUrl,start,409);
+        api("POST",stageUrl,finishEvent,200);
+        api("POST",stageUrl,"{\"stage\":\"Closed\"}",409);
+        api("POST",stageUrl,"{\"stage\":\"Cancelled\"}",409);
+        client=ownerClient;
+        boolean attributed=false;
+        for(var h:json.readTree(api("GET","/bookings",null,200)).get("history"))
+            if(h.get("booking_id").asString().equals(booked)&&h.get("stage").asString().equals("Completed"))
+                attributed=secondStaff.equals(h.get("staff_actor").asString());
+        assertTrue(attributed);
         api("PUT",changeRole,change.formatted(otherRole,"STAFF"),200);
-        api("PUT",editUrl,editBody.replace(":1,",":3,").replace("archived\":false","archived\":true"),200);
+        api("PUT",editUrl,editBody.replace(":1,",":4,").replace("archived\":false","archived\":true"),200);
         api("PUT",changeRole,change.formatted("STAFF",otherRole),409);
         api("POST",access+"revoke","{}",200);
         client=employeeClient;
@@ -473,10 +506,7 @@ class OwnerFlowTests {
         call("login",credentials,401);
         client=ownerClient;
         assertEquals(true,json.readTree(api("GET","/bookings",null,200)).get("tasks").get(0).get("done").asBoolean());
-        api("POST",stock+"/issue","{}",200);
-        api("POST","/calendar/"+booked+"/cancel","{}",409);
-        api("POST",path+"/stage","{\"stage\":\"In progress\"}",200);
-        api("POST",path+"/stage","{\"stage\":\"Completed\"}",200);
+
         api("POST",stock+"/return","{\"returned\":19,\"damaged\":0,\"missing\":0,\"consumed\":0}",409);
         api("POST",stock+"/return","{\"returned\":17,\"damaged\":1,\"missing\":1,\"consumed\":1}",200);
         api("POST",path+"/stage","{\"stage\":\"Closed\"}",409);
@@ -546,6 +576,9 @@ class OwnerFlowTests {
         assertEquals(1,report.get("team").get(0).get("completed").asInt());
         var receiptsReport=json.readTree(api("GET",reports+"2025-01-01&to=2025-01-01",null,200));
         assertEquals(0,receiptsReport.get("events").size());
+        assertFalse(receiptsReport.get("spaces").isEmpty());
+        for (var spaceRow : receiptsReport.get("spaces"))
+            assertEquals(0.0,spaceRow.get("hours").asDouble());
         assertTrue(receiptsReport.get("totals").get(0).get("collected").asDouble()>=600);
     }
 
