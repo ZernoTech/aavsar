@@ -1,0 +1,51 @@
+package com.zernotech.aavsar;
+
+import java.net.*;
+import java.net.http.*;
+import java.time.LocalDate;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import tools.jackson.databind.json.JsonMapper;
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
+@EnabledIfEnvironmentVariable(named="AAVSAR_PLATFORM_FIXTURES", matches="true")
+class PlatformTests {
+    @Value("${local.server.port}") int port;
+    HttpClient client=HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+    JsonMapper json=new JsonMapper();
+
+    String send(String path,String body,String token,int expected) throws Exception {
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path));
+        if(body!=null) req.header("Content-Type",path.equals("/login")?"application/x-www-form-urlencoded":"application/json")
+            .header("X-CSRF-TOKEN",token).POST(HttpRequest.BodyPublishers.ofString(body));
+        var response=client.send(req.build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(expected,response.statusCode(),path);
+        return response.body();
+    }
+
+    @Test void approveOnce() throws Exception {
+        send("/platform/businesses",null,null,302);
+        var csrf=Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)").matcher(send("/login",null,null,200));
+        assertTrue(csrf.find());
+        send("/login","username=zerno&password="+URLEncoder.encode(System.getenv("ZERNO_SECRET"),"UTF-8"),csrf.group(1),302);
+        var token=json.readTree(send("/platform/session",null,null,200)).get("token").asString();
+        assertTrue(send("/platform.html",null,null,200).contains("Approve renewal"));
+        send("/api/bookings",null,null,403);
+        var row=json.readTree(send("/platform/businesses",null,null,200)).get(0);
+        assertEquals("Rose Hall",row.get("business").asString());
+        String body=json.writeValueAsString(java.util.Map.of("id",row.get("id"),"requested",row.get("requested"),
+            "through",LocalDate.now().plusYears(1).toString(),"reference","Test renewal"));
+        send("/platform/approve",body,"bad",403);
+        send("/platform/approve",body,token,204);
+        send("/platform/approve",body,token,409);
+        var all=json.readTree(send("/platform/businesses",null,null,200));
+        assertTrue(all.get(0).get("requested").isNull());
+        assertEquals("Active",all.get(1).get("status").asString());
+        assertEquals(1,all.get(1).get("history").size());
+        assertEquals(0,all.get(0).get("history").size());
+    }
+}

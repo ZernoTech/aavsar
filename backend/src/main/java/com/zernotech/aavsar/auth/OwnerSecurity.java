@@ -13,6 +13,7 @@ import org.springframework.security.crypto.password.*;
 import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration
+@Profile("!platform")
 class OwnerSecurity {
     @Bean
     PasswordEncoder passwords() {

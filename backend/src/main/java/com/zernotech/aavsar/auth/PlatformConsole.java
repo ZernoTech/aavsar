@@ -1,0 +1,88 @@
+package com.zernotech.aavsar.auth;
+
+import java.security.Principal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@Profile("platform")
+class PlatformConsole {
+    private final JdbcTemplate db;
+
+    PlatformConsole(JdbcTemplate db, Environment env) {
+        this.db = db;
+        if (env.getActiveProfiles().length != 1 || !Boolean.TRUE.equals(db.queryForObject("""
+            SELECT current_user='aavsar_platform' AND session_user=current_user
+              AND has_function_privilege('public.platform_businesses()', 'EXECUTE')
+              AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace
+                AND relkind IN ('r','p') AND (has_any_column_privilege(oid,'SELECT,INSERT,UPDATE,REFERENCES')
+                OR has_table_privilege(oid,'DELETE,TRUNCATE,TRIGGER')))
+            """, Boolean.class))) {
+            throw new IllegalStateException("Platform requires an isolated profile and function-only database login");
+        }
+    }
+
+    @Bean
+    InMemoryUserDetailsManager operator(Environment env) {
+        String secret = env.getRequiredProperty("ZERNO_SECRET");
+        if (secret.isBlank() || secret.length() < 24) throw new IllegalStateException("Set a strong platform secret");
+        var encoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
+        return new InMemoryUserDetailsManager(User.withUsername("zerno")
+                .password("{pbkdf2@SpringSecurity_v5_8}" + encoder.encode(secret)).roles("PLATFORM").build());
+    }
+
+    @Bean
+    SecurityFilterChain platformSecurity(HttpSecurity http) throws Exception {
+        return http.authorizeHttpRequests(a -> a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
+                .requestMatchers("/", "/platform.html","/platform/**")
+                    .hasRole("PLATFORM").anyRequest().denyAll())
+                .formLogin(f -> f.defaultSuccessUrl("/platform.html",true).permitAll())
+                .logout(l -> l.logoutSuccessUrl("/login?logout").permitAll()).build();
+    }
+
+    @GetMapping("/")
+    void home(jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
+        response.sendRedirect("/platform.html");
+    }
+
+    @GetMapping("/platform/session")
+    Object session(CsrfToken token) {
+        return java.util.Map.of("token",token.getToken());
+    }
+
+    @GetMapping(value="/platform/businesses",produces="application/json")
+    String businesses() {
+        return db.queryForObject("select coalesce(json_agg(b), '[]')::text from public.platform_businesses() b",String.class);
+    }
+
+    record Approval(@NotNull UUID id, @NotNull OffsetDateTime requested, @NotNull LocalDate through,
+                    @NotBlank @Size(max=100) String reference) {}
+
+    @PostMapping("/platform/approve")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void approve(@Valid @RequestBody Approval input, Principal operator) {
+        if (!Boolean.TRUE.equals(db.queryForObject("select public.platform_approve(?,?,?,?,?)",Boolean.class,
+                input.id(), input.requested(), input.through(), operator.getName(), input.reference()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+    }
+}

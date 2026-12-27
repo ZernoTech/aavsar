@@ -11,19 +11,19 @@
 
 ## Design
 
-Both paths activate one new business and its first OWNER atomically. The 30-day trial begins on activation and lasts 720 hours. An existing account cannot claim another business through this flow. Expiry is reported on the account screen. Paid feature enforcement and subscription billing are separate work.
+Both paths activate one new business and its first OWNER atomically. The 30-day trial begins on activation and lasts 720 hours. An existing account cannot claim another business through this flow. Expiry is reported on the account screen. Expired subscriptions restrict business operations. Owners can request renewal. For manual approvals see [the local ZERNO dashboard](../AAVSAR.md#zerno-super-admin-dashboard). Billing remains separate.
 
 Flyway V3 expects a privileged migration account able to provision rows under forced row security. Run the web server only with the runtime profile. The local database login can invoke narrowly scoped functions for requests, activation and login. Protect that credential as the login function returns password hashes to the application. The app obtains the user and tenant identifiers from the authenticated session and checks active membership on each profile read.
 
 ## Verification
 
-Use an isolated PostgreSQL 16 database. Apply V1–V25 as administrator before running scripts/create-runtime.sql on a fresh cluster. For fixture tests set DB_URL to that disposable aavsar_db, supply PGUSER and PGPASSWORD for its test administrator, seed the two sample businesses from src/test/sql/tenant_isolation.sql before the SET LOCAL ROLE statement, and commit those fixtures only in the disposable database. Set DB_PASSWORD for the restricted login, SPRING_PROFILES_ACTIVE=runtime and AAVSAR_TEST_FIXTURES=true before running mvnw.cmd test from backend. Never enable fixtures against a shared database.
+Use an isolated PostgreSQL 16 database. Apply V1–V26 as administrator before running scripts/create-runtime.sql on a fresh cluster. For fixture tests set DB_URL to that disposable aavsar_db, supply PGUSER and PGPASSWORD for its test administrator, seed the two sample businesses from src/test/sql/tenant_isolation.sql before the SET LOCAL ROLE statement, and commit those fixtures only in the disposable database. Set DB_PASSWORD for the restricted login, SPRING_PROFILES_ACTIVE=runtime and AAVSAR_TEST_FIXTURES=true before running mvnw.cmd test from backend. Never enable fixtures against a shared database.
 
 Before public launch add verified email delivery, rate limiting, account recovery, an authenticated admin console, HTTPS and subscription enforcement. Keep this development instance on loopback.
 
-## Local migration to V25
+## Local migration to V26
 
-From the project root run .\backend\scripts\migrate-local.ps1 in a separate PowerShell window. It runs Flyway via the Spring context test with local postgres credentials. Check backend/target/local-migration.log before restarting the runtime. On an existing installation V25 grants the runtime role access automatically. For new installations create the runtime role after applying the migrations.
+From the project root run .\backend\scripts\migrate-local.ps1 in a separate PowerShell window. It runs Flyway via the Spring context test with local postgres credentials. Check backend/target/local-migration.log before restarting the runtime. V26 adds a separate platform service. Use -SetupPlatform only when provisioning the platform role for the first time. The venue runtime has no platform grants. For new installations create the runtime role after applying the migrations.
 
 ## Multi-business release check
 

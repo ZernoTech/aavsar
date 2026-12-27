@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ZERNO · Aavsar subscriptions</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f6f5ef;
+        color: #103d36;
+        font: 16px/1.5 system-ui;
+      }
+      header {
+        background: #103d36;
+        color: white;
+      }
+      header div,
+      main {
+        max-width: 1120px;
+        margin: auto;
+        padding: 22px;
+      }
+      header div,
+      .line,
+      form,
+      .filters {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      header b,
+      .grow {
+        flex: 1;
+      }
+      header b {
+        letter-spacing: 3px;
+      }
+      header span {
+        color: #f5cb8b;
+      }
+      h1,
+      h2 {
+        font: normal 2.5rem Georgia;
+        margin: 12px 0;
+      }
+      h2 {
+        font-size: 1.55rem;
+        overflow-wrap: anywhere;
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+        color: inherit;
+        border: 1px solid #b7ccc4;
+        background: white;
+        border-radius: 9px;
+        padding: 10px 14px;
+        max-width: 100%;
+      }
+      button {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      button.primary {
+        background: #126451;
+        color: white;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      .counts {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+        gap: 10px;
+        margin: 24px 0;
+      }
+      .counts div,
+      article {
+        background: white;
+        padding: 20px;
+        border-radius: 14px;
+        border: 1px solid #dfe5df;
+      }
+      .counts b {
+        display: block;
+        font: 2rem Georgia;
+      }
+      .counts div:first-child {
+        background: #fcebc5;
+      }
+      article {
+        margin: 14px 0;
+        overflow-wrap: anywhere;
+      }
+      small,
+      summary {
+        color: #42665f;
+      }
+      summary {
+        cursor: pointer;
+      }
+      mark {
+        background: #e0f1e8;
+        color: #104e40;
+        border-radius: 20px;
+        padding: 5px 14px;
+      }
+      form {
+        align-items: end;
+        margin: 15px 0;
+      }
+      label input {
+        display: block;
+      }
+      label {
+        max-width: 100%;
+      }
+      #message {
+        color: #88401e;
+      }
+      #message:empty {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <b>ZERNO <span>✳</span></b> Aavsar · Super Admin
+        <button id="logout">Sign out</button>
+      </div>
+    </header>
+    <main>
+      <div class="line">
+        <h1 class="grow">Subscriptions</h1>
+        <button id="refresh">Refresh</button>
+      </div>
+      <div class="counts" id="counts"></div>
+      <div class="filters">
+        <input
+          class="grow"
+          id="search"
+          type="search"
+          aria-label="Search businesses"
+          placeholder="Business name or ID"
+        />
+        <select id="filter" aria-label="Filter subscriptions">
+          <option>All businesses</option>
+          <option>Pending renewal</option>
+          <option>Trial</option>
+          <option>Active</option>
+          <option>Grace period</option>
+          <option>Expired</option>
+          <option>Suspended</option>
+          <option>Cancelled</option>
+          <option>Disabled</option>
+        </select>
+      </div>
+      <p role="status" id="message"></p>
+      <div id="list"></div>
+    </main>
+    <template id="card"
+      ><article>
+        <div class="line">
+          <h2 class="grow"></h2>
+          <mark></mark>
+        </div>
+        <small></small>
+        <p class="dates"></p>
+        <strong></strong>
+        <section>
+          <p>
+            Verify payment separately before approval. Access runs through the
+            selected day in India. Approval does not collect money.
+          </p>
+          <form>
+            <label>Paid through (IST)<input type="date" required /></label>
+            <label
+              >Approval reference<input
+                type="text"
+                required
+                maxlength="100"
+                placeholder="Invoice or ticket ID"
+            /></label>
+            <button class="primary">Approve renewal</button>
+          </form>
+        </section>
+        <details><summary>Approval history</summary></details>
+      </article></template
+    >
+    <script>
+      const el = (id) => document.getElementById(id);
+      let rows = [],
+        token,
+        busy = false;
+      const date = (value) =>
+        new Date(value).toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+          dateStyle: "medium",
+          timeStyle: "short",
+        }) + " IST";
+      function render() {
+        const list = el("list"),
+          filter = el("filter").value,
+          q = el("search").value.trim().toLowerCase();
+        list.replaceChildren();
+        el("counts").replaceChildren();
+        for (const [label, n] of [
+          ["Pending requests", rows.filter((r) => r.requested).length],
+          ["Businesses", rows.length],
+          ...["Trial", "Active", "Grace period", "Expired"].map((s) => [
+            s,
+            rows.filter((r) => r.status === s).length,
+          ]),
+        ]) {
+          const box = document.createElement("div"),
+            num = document.createElement("b");
+          num.textContent = n;
+          box.append(num, label);
+          el("counts").append(box);
+        }
+        for (const r of rows) {
+          if (!(r.business + " " + r.id).toLowerCase().includes(q)) continue;
+          if (
+            filter === "Pending renewal"
+              ? !r.requested
+              : filter !== "All businesses" && r.status !== filter
+          )
+            continue;
+          const card = el("card").content.cloneNode(true),
+            get = (s) => card.querySelector(s);
+          get("h2").textContent = r.business;
+          get("small").textContent = r.id;
+          get("mark").textContent = r.status;
+          get(".dates").textContent = [
+            ["Trial end", r.trial_end],
+            ["Paid term end", r.paid_end],
+            ["Grace end", r.grace_end],
+          ]
+            .filter((a) => a[1])
+            .map(([k, v]) => k + " · " + date(v))
+            .join("  /  ");
+          get("strong").textContent = r.requested
+            ? "Renewal requested · " + date(r.requested)
+            : "";
+          if (
+            !r.requested ||
+            ["Suspended", "Cancelled", "Disabled"].includes(r.status)
+          )
+            get("section").remove();
+          else
+            get("form").onsubmit = async (e) => {
+              e.preventDefault();
+              if (busy) return;
+              const [day, ref, button] = e.target.elements,
+                reference = ref.value.trim(),
+                through = day.value;
+              if (!reference) {
+                ref.focus();
+                return;
+              }
+              if (
+                !confirm(
+                  "Approve " +
+                    r.business +
+                    " (" +
+                    r.id +
+                    ") through " +
+                    through +
+                    " IST? This changes access immediately.",
+                )
+              )
+                return;
+              busy = true;
+              button.disabled = true;
+              try {
+                const result = await fetch("/platform/approve", {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRF-TOKEN": token,
+                  },
+                  body: JSON.stringify({
+                    id: r.id,
+                    requested: r.requested,
+                    through,
+                    reference,
+                  }),
+                });
+                if (result.redirected || result.status === 403)
+                  return location.replace("/login");
+                if (result.status === 204)
+                  await load("Approved renewal for " + r.business + ".");
+                else
+                  report(
+                    result.status === 409
+                      ? "Refresh and check the request. The new term must extend all current access."
+                      : "Approval failed. Check the date and reference.",
+                  );
+              } catch {
+                report(
+                  "Connection interrupted. Refresh and check history before retrying.",
+                );
+              } finally {
+                busy = false;
+                button.disabled = false;
+              }
+            };
+          if (!r.history.length) get("details").remove();
+          for (const h of r.history) {
+            const p = document.createElement("p");
+            p.textContent =
+              date(h.at) +
+              " · " +
+              h.by +
+              " · " +
+              h.reference +
+              " · Access ends " +
+              date(h.until);
+            get("details").append(p);
+          }
+          list.append(card);
+        }
+        if (!list.childElementCount)
+          list.textContent = "No matching businesses.";
+      }
+      function report(msg) {
+        el("message").textContent = msg;
+        window.scrollTo(0, 0);
+      }
+      async function load(msg = "") {
+        try {
+          const res = await fetch("/platform/session", { cache: "no-store" });
+          if (res.redirected) return location.replace("/login");
+          token = (await res.json()).token;
+          const data = await fetch("/platform/businesses", {
+            cache: "no-store",
+          });
+          if (data.redirected) return location.replace("/login");
+          if (!data.ok) throw Error();
+          rows = await data.json();
+          render();
+          report(msg);
+        } catch {
+          rows = [];
+          render();
+          report("Unable to load subscriptions. Refresh to retry.");
+        }
+      }
+      el("refresh").onclick = () => load();
+      el("search").oninput = render;
+      el("filter").onchange = render;
+      el("logout").onclick = async () => {
+        try {
+          const res = await fetch("/logout", {
+            method: "POST",
+            headers: { "X-CSRF-TOKEN": token },
+          });
+          if (!res.ok) throw Error();
+          location.replace("/login");
+        } catch {
+          report("Sign out failed. Refresh and retry.");
+        }
+      };
+      window.onpageshow = (e) => {
+        if (e.persisted) location.reload();
+      };
+      load();
+    </script>
+  </body>
+</html>
