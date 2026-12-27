@@ -7,10 +7,12 @@ for (const width of [1366, 390]) {
   test("Expired owner requests renewal at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     let requests = 0;
+    let published = width !== 390;
     await page.route("**/api/auth/*", (route) => {
       if (route.request().url().endsWith("/csrf"))
         return route.fulfill({ json: { token: "test" } });
       if (route.request().url().endsWith("/renewal")) {
+        expect(route.request().postDataJSON()).toEqual({ plan: "annual" });
         requests++;
         return route.fulfill({ status: 204 });
       }
@@ -20,17 +22,42 @@ for (const width of [1366, 390]) {
           role_code: "OWNER",
           name: "Rose Hall",
           subscription_status: "Expired",
-          renewal_requested_at: requests ? "2027-01-01" : null,
+          plans: published
+            ? [{ id: "annual", name: "Venue", months: 12, inr: 9999 }]
+            : [],
+          renewal_requested_at: requests || width === 390 ? "2027-01-01" : null,
+          requested_plan: requests
+            ? { id: "annual", name: "Venue", months: 12, inr: 9999 }
+            : null,
         },
       });
     });
     await page.goto("/");
     await expect(page.getByText("Expired")).toBeVisible();
+    if (!published) {
+      await expect(
+        page.getByText(/ZERNO has no published plans/),
+      ).toBeVisible();
+      published = true;
+      await page.getByRole("button", { name: "Refresh plans" }).click();
+      await expect(page.getByLabel("Renewal plan")).toBeVisible();
+    }
     await expect(page.getByText("Bookings", { exact: true })).toHaveCount(0);
-    await page.getByRole("button", { name: "Request renewal" }).click();
+    await expect(
+      page.getByRole("button", {
+        name: width === 390 ? "Attach plan to request" : "Request renewal",
+      }),
+    ).toBeDisabled();
+    await page.getByLabel("Renewal plan").selectOption("annual");
+    await page
+      .getByRole("button", {
+        name: width === 390 ? "Attach plan to request" : "Request renewal",
+      })
+      .click();
     await expect(page.getByText(/Awaiting review/)).toBeVisible();
     await page.reload();
     await expect(page.getByText(/Awaiting review/)).toBeVisible();
+    await expect(page.getByText(/Requested plan · Venue/)).toBeVisible();
     expect(requests).toBe(1);
   });
   test("owner journey at " + width, async ({ page }) => {

@@ -86,5 +86,6 @@ BEGIN
         RAISE EXCEPTION 'Password missing';
     END IF;
 END $$;
-GRANT EXECUTE ON FUNCTION public.subscription_open(uuid), public.request_renewal(), public.subscription_state(public.tenants) TO aavsar_runtime;
+GRANT EXECUTE ON FUNCTION public.subscription_open(uuid), public.subscription_state(public.tenants) TO aavsar_runtime;
+GRANT EXECUTE ON FUNCTION public.plan_catalog(), public.request_plan(uuid) TO aavsar_runtime;
 COMMIT;

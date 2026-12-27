@@ -127,6 +127,19 @@
       #message:empty {
         display: none;
       }
+      header button {
+        color: #103d36;
+      }
+      #catalog .line {
+        padding: 10px 0;
+        border-top: 1px solid #dfe5df;
+      }
+      #plans {
+        margin-bottom: 20px;
+      }
+      #plans summary {
+        font-weight: 600;
+      }
     </style>
   </head>
   <body>
@@ -142,6 +155,42 @@
         <button id="refresh">Refresh</button>
       </div>
       <div class="counts" id="counts"></div>
+      <article id="plans">
+        <details>
+          <summary>Subscription plans &amp; pricing</summary>
+          <p>
+            Published prices appear in every owner account. Archive a price
+            before replacing it. Existing terms and pending requests keep their
+            saved prices.
+          </p>
+          <form id="publish">
+            <label
+              >Plan name<input
+                required
+                maxlength="60"
+                name="label"
+                placeholder="Venue"
+            /></label>
+            <label
+              >Billing period<select name="months">
+                <option value="1">Monthly</option>
+                <option value="12">Annual</option>
+              </select></label
+            >
+            <label
+              >Full term price (INR)<input
+                type="number"
+                min="0.01"
+                max="9999999999.99"
+                step="0.01"
+                name="amount"
+                required
+            /></label>
+            <button class="primary">Publish plan</button>
+          </form>
+          <div id="catalog"></div>
+        </details>
+      </article>
       <div class="filters">
         <input
           class="grow"
@@ -205,6 +254,81 @@
           dateStyle: "medium",
           timeStyle: "short",
         }) + " IST";
+      function price(p) {
+        return (
+          p.name +
+          " · " +
+          Number(p.inr).toLocaleString("en-IN", {
+            style: "currency",
+            currency: "INR",
+          }) +
+          (p.months === 12 ? " per year" : " per month")
+        );
+      }
+      async function changePlan(path, body) {
+        if (busy) return;
+        busy = true;
+        try {
+          const res = await fetch("/platform/plans" + path, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-TOKEN": token,
+            },
+            body: JSON.stringify(body),
+          });
+          if (res.redirected || res.status === 403)
+            return location.replace("/login");
+          if (res.status !== 204)
+            return report(
+              res.status === 409
+                ? "Plan changed or name already in use for this period. Refresh and check the catalogue."
+                : "Check the plan name, period and price.",
+            );
+          if (!path) el("publish").reset();
+          await load(path ? "Plan archived." : "Plan published.");
+        } catch {
+          report("Refresh and check the catalogue before retrying.");
+        } finally {
+          busy = false;
+        }
+      }
+      el("publish").onsubmit = (e) => {
+        e.preventDefault();
+        const f = new FormData(e.target),
+          plan = {
+            name: f.get("label").trim(),
+            months: Number(f.get("months")),
+            inr: Number(f.get("amount")),
+          };
+        if (
+          plan.name &&
+          confirm("Publish " + price(plan) + " to all businesses?")
+        )
+          changePlan("", plan);
+      };
+      function catalog(plans) {
+        const root = el("catalog");
+        root.replaceChildren();
+        if (!plans.length)
+          root.textContent =
+            "No published plans. Owners can request a manual renewal.";
+        for (const p of plans) {
+          const row = document.createElement("div"),
+            name = document.createElement("b"),
+            button = document.createElement("button");
+          row.className = "line";
+          name.className = "grow";
+          name.textContent = price(p);
+          button.textContent = "Archive";
+          button.onclick = () => {
+            if (confirm("Archive " + price(p) + " for new requests?"))
+              changePlan("/" + p.id + "/archive", {});
+          };
+          row.append(name, button);
+          root.append(row);
+        }
+      }
       function render() {
         const list = el("list"),
           filter = el("filter").value,
@@ -246,6 +370,16 @@
             .filter((a) => a[1])
             .map(([k, v]) => k + " · " + date(v))
             .join("  /  ");
+          if (r.current_plan)
+            get(".dates").append(" / Approved plan · " + price(r.current_plan));
+          if (r.requested_plan) {
+            get("section p").prepend(
+              "Requested plan · " + price(r.requested_plan) + ". ",
+            );
+            const day = get("input[type=date]");
+            day.value = r.proposed_end;
+            day.readOnly = true;
+          }
           get("strong").textContent = r.requested
             ? "Renewal requested · " + date(r.requested)
             : "";
@@ -321,6 +455,7 @@
               h.by +
               " · " +
               h.reference +
+              (h.plan ? " · " + price(h.plan) : "") +
               " · Access ends " +
               date(h.until);
             get("details").append(p);
@@ -338,7 +473,9 @@
         try {
           const res = await fetch("/platform/session", { cache: "no-store" });
           if (res.redirected) return location.replace("/login");
-          token = (await res.json()).token;
+          const session = await res.json();
+          token = session.token;
+          catalog(session.plans ?? []);
           const data = await fetch("/platform/businesses", {
             cache: "no-store",
           });

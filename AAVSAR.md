@@ -4,7 +4,7 @@
 
 Aavsar helps a venue team handle an event from the first enquiry through payment, equipment return and closeout. Customers can continue to negotiate and pay offline. Owners use the management dashboard. Employees sign in to a smaller workspace that reflects their permissions.
 
-**Scope of this edition.** This guide covers the local workspace through Flyway V26. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
+**Scope of this edition.** This guide covers the local workspace through Flyway V28. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
 
 | What you want to do | Start here |
 |---|---|
@@ -261,13 +261,21 @@ This local operator console has a separate login, database role, port and sessio
 
 For regression tests use a disposable cluster with both roles and two test businesses. Set a pending renewal for Rose Hall alone. With the platform profile, its database password, a fresh ZERNO_SECRET of at least 24 characters and AAVSAR_PLATFORM_FIXTURES=true, run PlatformTests separately from the runtime suite. Never enable either fixture flag for customer data.
 
+## Subscription plans and pricing
+
+Open **Subscription plans & pricing** in ZERNO. Publish a name, Monthly or Annual period and the full price in INR. No prices are seeded. Use the same name with different periods to offer two terms. Archive a price and republish to change it. This catalogue is shared by all businesses.
+
+Owners refresh **Account**, select a renewal plan and request review. With no published plans the manual request flow remains available. The request saves the name, period and price. Archiving cannot change pending terms or approved history. Existing manual terms retain their dates without a retroactive price. If a pending manual request has no plan, publish the offer first. The owner can then choose it under Account and select **Attach plan to request**. Refresh Super Admin before approving. This updates the request timestamp and leaves paid access unchanged until approval.
+
+For plan requests, ZERNO verifies payment independently and approves the calculated last day with a reference. The term starts today in India or after current coverage, whichever is later. Partial days of existing coverage round up. Calendar months clamp to the last valid date. A monthly renewal of access through 23 January 2028 covers 24 January through 23 February 2028. This workflow records terms only. It does not charge a card, issue a tax invoice, renew automatically or change feature permissions.
+
 ## Business subscriptions
 
 Open **Account → Aavsar subscription**. Each business keeps its original 30-day trial. The server uses the database clock and exclusive expiry timestamps. Paid terms replace trial access. An optional grace period extends paid access. Suspended and Cancelled override dates. Businesses without trial or paid dates have expired access.
 
 Trial, Active and Grace period allow normal work subject to existing roles. Expired owners can sign in and request renewal. Suspended and cancelled owners should contact ZERNO. Staff cannot use business operations during a restriction. Refresh the page to see changes.
 
-**Request renewal** records a single pending timestamp for ZERNO review. It does not send email, collect money or change access. ZERNO can approve a renewal from the local console. Grace and hold changes still require platform database administration. No price, automatic grace period or billing provider has been chosen. Keep this workflow in testing until platform administration and audited approvals are available.
+**Request renewal** records a single pending timestamp for ZERNO review. It does not send email, collect money or change access. ZERNO can approve a renewal from the local console. Grace and hold changes still require platform database administration. Prices are managed by ZERNO. Automatic grace periods and billing integration remain future work. Keep this workflow in testing until platform administration and audited approvals are available.
 
 ## Operating expenses and profit and loss
 
@@ -335,6 +343,8 @@ Flyway versions cover database changes. Frontend work and the pitch deck are tra
 | V24 | Operating expenses, recurring schedules and profit and loss by currency |
 | V25 | Subscription access checks and owner renewal requests |
 | V26 | ZERNO subscription directory and audited manual approvals |
+| V27 | Monthly and annual INR plans, saved prices and calculated renewal terms |
+| V28 | Owner selection for pending manual renewals and stale approval protection |
 
 A customer can have many enquiries. Each enquiry can have multiple quote revisions and at most one accepted quote. Payments link to the agreed quotation. Bookings link to enquiries, reserved spaces, stage history, tasks and stock allocations. Staff access links a worker to the business and their effective role. Preserve tenant keys across joins, reports and exports.
 
@@ -390,7 +400,7 @@ The following items are proposed work. They are not commitments or activated fea
 1. **Delegated operations.** Separate permissions for booking creation, edits, confirmation, cancellation, quotation preparation, negotiation, acceptance and printing. Add server checks and audit tests for each action.
 2. **Financial and inventory controls.** Separate payment and stock write permissions. Design corrections, refunds, reversals and approvals with traceable history.
 3. **Account security.** Plan verified email delivery, password recovery, failed-login controls and multifactor authentication.
-4. **SaaS operations.** Define subscription plans, named operators, billing, support workflows and tenant administration.
+4. **SaaS operations.** Define plan entitlements, named operators, billing, support workflows and tenant administration.
 5. **Production readiness.** Rehearse backup restoration, migration rollback procedures, HTTPS deployment, secret management, monitoring, export handling and incident recovery. Local test success alone does not establish deployment readiness.
 
 Keep the internal venue workflow as the priority. Public venue discovery and marketing websites remain a separate future initiative.

@@ -66,12 +66,33 @@ class PlatformConsole {
 
     @GetMapping("/platform/session")
     Object session(CsrfToken token) {
-        return java.util.Map.of("token",token.getToken());
+        return java.util.Map.of("token",token.getToken(), "plans",
+            new tools.jackson.databind.json.JsonMapper().readTree(db.queryForObject(
+                    "select public.plan_catalog()::text",String.class)));
     }
 
     @GetMapping(value="/platform/businesses",produces="application/json")
     String businesses() {
-        return db.queryForObject("select coalesce(json_agg(b), '[]')::text from public.platform_businesses() b",String.class);
+        return db.queryForObject("select coalesce(json_agg(b), '[]')::text from public.platform_directory() b",String.class);
+    }
+
+    record Plan(@NotBlank @Size(max=60) String name, int months,
+                @NotNull @jakarta.validation.constraints.Positive
+                @jakarta.validation.constraints.Digits(integer=10,fraction=2) java.math.BigDecimal inr) {}
+
+    @PostMapping("/platform/plans")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void publish(@Valid @RequestBody Plan plan) {
+        if (plan.months()!=1 && plan.months()!=12) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (!Boolean.TRUE.equals(db.queryForObject("select public.publish_plan(?,?,?)",Boolean.class,
+                plan.name().strip(),plan.months(),plan.inr()))) throw new ResponseStatusException(HttpStatus.CONFLICT);
+    }
+
+    @PostMapping("/platform/plans/{id}/archive")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void archive(@PathVariable UUID id) {
+        if (!Boolean.TRUE.equals(db.queryForObject("select public.archive_plan(?)",Boolean.class,id)))
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
     }
 
     record Approval(@NotNull UUID id, @NotNull OffsetDateTime requested, @NotNull LocalDate through,

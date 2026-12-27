@@ -6,6 +6,7 @@ for (const width of [390, 1366])
   test("Platform renewal " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     let approved = false;
+    let published = false;
     const requested = "2027-01-01T00:00:00.123456+00:00";
     await page.route("http://127.0.0.1:8083/**", async (route) => {
       const request = route.request();
@@ -19,7 +20,22 @@ for (const width of [390, 1366])
             ),
           });
         case "/platform/session":
-          return route.fulfill({ json: { token: "test" } });
+          return route.fulfill({
+            json: {
+              token: "test",
+              plans: published
+                ? [{ id: "p", name: "Venue", months: 1, inr: 999 }]
+                : [],
+            },
+          });
+        case "/platform/plans":
+          expect(request.postDataJSON()).toEqual({
+            name: "Venue",
+            months: 1,
+            inr: 999,
+          });
+          published = true;
+          return route.fulfill({ status: 204 });
         case "/platform/businesses":
           return route.fulfill({
             json: [
@@ -55,6 +71,12 @@ for (const width of [390, 1366])
       }
     });
     await page.goto("http://127.0.0.1:8083/platform.html");
+    await page.getByText("Subscription plans & pricing").click();
+    await page.getByLabel("Plan name").fill("Venue");
+    await page.getByLabel("Full term price").fill("999");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByText("Publish plan").click();
+    await expect(page.getByText(/per month/)).toBeVisible();
     await expect(page.getByText("Rose <Hall>")).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),

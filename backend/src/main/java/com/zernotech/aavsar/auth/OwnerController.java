@@ -61,11 +61,11 @@ class OwnerController {
     @PostMapping("/renewal")
     @Transactional
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void renew(Principal principal) {
+    void renew(Principal principal, @RequestBody Map<String,UUID> request) {
         String[] ids = principal.getName().split(":");
         db.queryForMap("select set_config('aavsar.user_id', ?, true), set_config('aavsar.tenant_id', ?, true)",
                 ids[0], ids[1]);
-        if (!Boolean.TRUE.equals(db.queryForObject("select public.request_renewal()", Boolean.class))) {
+        if (!Boolean.TRUE.equals(db.queryForObject("select public.request_plan(?)", Boolean.class, request.get("plan")))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
     }
@@ -82,14 +82,20 @@ class OwnerController {
         }
         db.queryForMap("select set_config('aavsar.user_id', ?, true), set_config('aavsar.tenant_id', ?, true)",
                 identity[0], identity[1]);
-        return db.queryForList("""
+        var profile = db.queryForList("""
             select t.id, t.name, u.email, m.role_code, t.trial_started_at, t.trial_ends_at,
                    now() < t.trial_ends_at as trial_active,
                    public.subscription_state(t) as subscription_status,
-                   t.paid_until, t.grace_until, t.renewal_requested_at
+                   t.paid_until, t.grace_until, t.renewal_requested_at,
+                   t.current_plan::text, t.requested_plan::text, public.plan_catalog()::text as plans
             from tenants t join tenant_memberships m on m.tenant_id = t.id
             join app_users u on u.id = m.user_id
             where m.role_code = 'OWNER' and t.id = aavsar_tenant_id() and u.id = aavsar_user_id()
             """).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
+        var mapper = new tools.jackson.databind.json.JsonMapper();
+        for (String field : List.of("current_plan","requested_plan","plans")) {
+            profile.computeIfPresent(field, (key,value) -> mapper.readTree(value.toString()));
+        }
+        return profile;
     }
 }

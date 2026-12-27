@@ -27,7 +27,19 @@ import "@fontsource/fraunces/400.css";
 import "./style.css";
 
 import { Employee, type EmployeeProfile } from "./employee";
+type Plan = { id: string; name: string; months: number; inr: number };
+function planLabel(p: Plan) {
+  return (
+    p.name +
+    " · " +
+    p.inr.toLocaleString("en-IN", { style: "currency", currency: "INR" }) +
+    (p.months === 12 ? " per year" : " per month")
+  );
+}
 type Owner = {
+  plans?: Plan[];
+  current_plan?: Plan;
+  requested_plan?: Plan;
   id: string;
   email: string;
   name: string;
@@ -247,17 +259,31 @@ const icons = [
   ShieldCheck,
   CircleUserRound,
 ];
-function Subscription({ owner }: { owner: Owner }) {
+function Subscription({
+  owner,
+  refresh,
+}: {
+  owner: Owner;
+  refresh: () => Promise<void>;
+}) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
-  const [sent, setSent] = useState(false);
   const status = owner.subscription_status;
+  const [chosen, choose] = useState("");
+  const plans = owner.plans ?? [];
+  const canAttach = Boolean(
+    owner.renewal_requested_at && !owner.requested_plan && plans.length,
+  );
+  const selected = plans.find((p) => p.id === chosen);
+  const requested = owner.requested_plan;
   async function request() {
     setPending(true);
     setError(false);
     try {
-      if (!(await post("renewal", new FormData())).ok) throw Error();
-      setSent(true);
+      const body = new FormData();
+      if (selected) body.set("plan", selected.id);
+      if (!(await post("renewal", body)).ok) throw Error();
+      await refresh();
     } catch {
       setError(true);
     } finally {
@@ -268,6 +294,27 @@ function Subscription({ owner }: { owner: Owner }) {
     <section>
       <h2>Aavsar subscription</h2>
       <strong className="badge">{status}</strong>
+      {!requested && !["Suspended", "Cancelled"].includes(status) && (
+        <div>
+          {!plans.length && (
+            <p>
+              {owner.plans
+                ? "ZERNO has no published plans."
+                : "Plan catalogue unavailable."}{" "}
+              {owner.renewal_requested_at
+                ? "Your pending request has no plan attached. You can attach one after ZERNO publishes it."
+                : "Contact ZERNO for pricing."}
+            </p>
+          )}
+          <button type="button" disabled={pending} onClick={refresh}>
+            Refresh plans
+          </button>
+        </div>
+      )}
+      {owner.current_plan && (
+        <p>Approved plan · {planLabel(owner.current_plan)}</p>
+      )}
+      {requested && <p>Requested plan · {planLabel(requested)}</p>}
       {owner.paid_until ? (
         <p>Paid term ends {new Date(owner.paid_until).toLocaleString()}</p>
       ) : (
@@ -282,18 +329,44 @@ function Subscription({ owner }: { owner: Owner }) {
       )}
       {["Suspended", "Cancelled"].includes(status) ? (
         <p>Contact ZERNO Technologies about access to this business.</p>
-      ) : sent || owner.renewal_requested_at ? (
+      ) : owner.renewal_requested_at && !canAttach ? (
         <p role="status">
           Renewal requested. Awaiting review by ZERNO Technologies.
         </p>
       ) : (
         <>
           <p>
-            Request a paid term from ZERNO Technologies. This records a request
-            only. No payment is taken.
+            {canAttach
+              ? "Your pending renewal has no plan. Select a plan to update the request. Your current access stays unchanged."
+              : "Request a paid term from ZERNO Technologies. No payment is taken."}
           </p>
-          <button className="primary" disabled={pending} onClick={request}>
-            {pending ? "Saving…" : "Request renewal"}
+          {plans.length > 0 && (
+            <label>
+              Renewal plan
+              <select
+                value={chosen}
+                disabled={pending}
+                onChange={(e) => choose(e.target.value)}
+              >
+                <option value="">Choose a plan</option>
+                {plans.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {planLabel(p)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            className="primary"
+            disabled={pending || (plans.length > 0 && !selected)}
+            onClick={request}
+          >
+            {pending
+              ? "Saving…"
+              : canAttach
+                ? "Attach plan to request"
+                : "Request renewal"}
           </button>
         </>
       )}
@@ -304,7 +377,15 @@ function Subscription({ owner }: { owner: Owner }) {
   );
 }
 
-function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
+function Dashboard({
+  owner,
+  exit,
+  refresh,
+}: {
+  owner: Owner;
+  exit: () => void;
+  refresh: () => Promise<void>;
+}) {
   const { data, error, reload } = useInventory();
   const [page, go] = useState(0);
   const [msg, say] = useState("");
@@ -553,7 +634,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                   </div>
                 ))}
               </dl>
-              <Subscription owner={owner} />
+              <Subscription refresh={refresh} owner={owner} />
               <button className="primary" onClick={logout}>
                 <LogOut />
                 Sign out
@@ -618,7 +699,7 @@ function App() {
       <main className="card single">
         <h1>{owner.name}</h1>
         <p>Business operations are paused. Your records are retained.</p>
-        <Subscription owner={owner as Owner} />
+        <Subscription refresh={refresh} owner={owner as Owner} />
         <button onClick={refresh}>Check access</button>
         <button
           onClick={async () => {
@@ -631,7 +712,12 @@ function App() {
     );
   }
   return owner ? (
-    <Dashboard key={owner.id} owner={owner as Owner} exit={() => set(null)} />
+    <Dashboard
+      refresh={refresh}
+      key={owner.id}
+      owner={owner as Owner}
+      exit={() => set(null)}
+    />
   ) : (
     <SignIn refresh={refresh} />
   );

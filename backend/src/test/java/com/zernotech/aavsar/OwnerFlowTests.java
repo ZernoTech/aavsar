@@ -115,6 +115,18 @@ class OwnerFlowTests {
             assertEquals("Active",json.readTree(call("me",null,200).body()).get("subscription_status").asString());
             assertTrue(admin.queryForObject("select trial_ends_at-trial_started_at=interval '720 hours' from tenants where id=?",
                     Boolean.class, UUID.fromString(me.get("id").asString())));
+            var beforePlan=admin.queryForObject("select renewal_requested_at from tenants where id=?",java.time.OffsetDateTime.class,business);
+            admin.queryForObject("select public.publish_plan('Annual',12,9999)",Boolean.class);
+            var offer=json.readTree(call("me",null,200).body()).get("plans").get(0);
+            call("renewal","{\"plan\":\""+UUID.randomUUID()+"\"}",403);
+            call("renewal","{\"plan\":\""+offer.get("id").asString()+"\"}",204);
+            assertFalse(admin.queryForObject("select public.platform_approve(id,?,proposed_end,'test','stale') from public.platform_directory() where id=?",Boolean.class,beforePlan,business));
+            call("renewal","{}",403);
+            admin.queryForObject("select public.archive_plan(?::uuid)",Boolean.class,offer.get("id").asString());
+            assertEquals(offer,json.readTree(call("me",null,200).body()).get("requested_plan"));
+            assertFalse(admin.queryForObject("select public.platform_approve(id,requested,current_date+900,'test','ref') from public.platform_directory() where id=?",Boolean.class,business));
+            assertTrue(admin.queryForObject("select public.platform_approve(id,requested,proposed_end,'test','ref') from public.platform_directory() where id=?",Boolean.class,business));
+            assertEquals(offer,json.readTree(call("me",null,200).body()).get("current_plan"));
             String location = "{\"name\":\"Rose\",\"address\":\"Lake Road\"}";
             String room = "{\"name\":\"Blue\",\"capacity\":250}";
             assertTrue(json.readTree(venues("GET", "", null, 200)).get("venues").isEmpty());
