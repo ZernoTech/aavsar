@@ -32,6 +32,10 @@ type Owner = {
   email: string;
   name: string;
   role_code: string;
+  subscription_status: string;
+  paid_until?: string;
+  grace_until?: string;
+  renewal_requested_at?: string;
   trial_active: boolean;
   trial_ends_at: string;
   trial_started_at: string;
@@ -243,6 +247,63 @@ const icons = [
   ShieldCheck,
   CircleUserRound,
 ];
+function Subscription({ owner }: { owner: Owner }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(false);
+  const [sent, setSent] = useState(false);
+  const status = owner.subscription_status;
+  async function request() {
+    setPending(true);
+    setError(false);
+    try {
+      if (!(await post("renewal", new FormData())).ok) throw Error();
+      setSent(true);
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <section>
+      <h2>Aavsar subscription</h2>
+      <strong className="badge">{status}</strong>
+      {owner.paid_until ? (
+        <p>Paid term ends {new Date(owner.paid_until).toLocaleString()}</p>
+      ) : (
+        owner.trial_ends_at && (
+          <p>Trial ends {new Date(owner.trial_ends_at).toLocaleString()}</p>
+        )
+      )}
+      {status === "Grace period" && owner.grace_until && (
+        <p>
+          Temporary access ends {new Date(owner.grace_until).toLocaleString()}
+        </p>
+      )}
+      {["Suspended", "Cancelled"].includes(status) ? (
+        <p>Contact ZERNO Technologies about access to this business.</p>
+      ) : sent || owner.renewal_requested_at ? (
+        <p role="status">
+          Renewal requested. Awaiting review by ZERNO Technologies.
+        </p>
+      ) : (
+        <>
+          <p>
+            Request a paid term from ZERNO Technologies. This records a request
+            only. No payment is taken.
+          </p>
+          <button className="primary" disabled={pending} onClick={request}>
+            {pending ? "Saving…" : "Request renewal"}
+          </button>
+        </>
+      )}
+      {error && (
+        <p role="alert">Could not save the request. Refresh and try again.</p>
+      )}
+    </section>
+  );
+}
+
 function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
   const { data, error, reload } = useInventory();
   const [page, go] = useState(0);
@@ -357,29 +418,53 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                 )}
                 <section className="card trial">
                   <div className="row">
-                    <h2>Free trial</h2>
-                    <strong>
-                      {days && owner.trial_active ? "Active" : "Ended"}
-                    </strong>
+                    {owner.subscription_status &&
+                    owner.subscription_status !== "Trial" ? (
+                      <>
+                        <h2>Subscription</h2>
+                        <strong>{owner.subscription_status}</strong>
+                      </>
+                    ) : (
+                      <>
+                        <h2>Free trial</h2>
+                        <strong>
+                          {days && owner.trial_active ? "Active" : "Ended"}
+                        </strong>
+                      </>
+                    )}
                   </div>
-                  <div
-                    className="ring"
-                    style={{
-                      background:
-                        "conic-gradient(#207961 " +
-                        (days / 30) * 360 +
-                        "deg,#e8efea 0)",
-                    }}
-                  >
-                    <div>
-                      <b>{days}</b>
-                      {days === 1 ? "day left" : "days left"}
-                    </div>
-                  </div>
-                  <p>
-                    <CalendarDays /> {days ? "Ends" : "Ended"}{" "}
-                    {date(owner.trial_ends_at)}
-                  </p>
+                  {owner.subscription_status &&
+                  owner.subscription_status !== "Trial" ? (
+                    <p>
+                      Access until{" "}
+                      {date(
+                        (owner.subscription_status === "Grace period"
+                          ? owner.grace_until
+                          : owner.paid_until)!,
+                      )}
+                    </p>
+                  ) : (
+                    <>
+                      <div
+                        className="ring"
+                        style={{
+                          background:
+                            "conic-gradient(#207961 " +
+                            (days / 30) * 360 +
+                            "deg,#e8efea 0)",
+                        }}
+                      >
+                        <div>
+                          <b>{days}</b>
+                          {days === 1 ? "day left" : "days left"}
+                        </div>
+                      </div>
+                      <p>
+                        <CalendarDays /> {days ? "Ends" : "Ended"}{" "}
+                        {date(owner.trial_ends_at)}
+                      </p>
+                    </>
+                  )}
                   <button onClick={() => nav(10)}>
                     View account <ArrowRight />
                   </button>
@@ -468,6 +553,7 @@ function Dashboard({ owner, exit }: { owner: Owner; exit: () => void }) {
                   </div>
                 ))}
               </dl>
+              <Subscription owner={owner} />
               <button className="primary" onClick={logout}>
                 <LogOut />
                 Sign out
@@ -522,6 +608,28 @@ function App() {
         }}
       />
     );
+  if (
+    owner &&
+    ["Expired", "Suspended", "Cancelled"].includes(
+      (owner as Owner).subscription_status,
+    )
+  ) {
+    return (
+      <main className="card single">
+        <h1>{owner.name}</h1>
+        <p>Business operations are paused. Your records are retained.</p>
+        <Subscription owner={owner as Owner} />
+        <button onClick={refresh}>Check access</button>
+        <button
+          onClick={async () => {
+            if ((await post("logout", new FormData())).ok) set(null);
+          }}
+        >
+          Sign out
+        </button>
+      </main>
+    );
+  }
   return owner ? (
     <Dashboard key={owner.id} owner={owner as Owner} exit={() => set(null)} />
   ) : (

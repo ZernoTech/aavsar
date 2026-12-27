@@ -50,9 +50,12 @@ class OwnerFlowTests {
         return response.body();
     }
 
+    JdbcTemplate admin;
+    UUID business;
+
     @Test
     void onboarding() throws Exception {
-        var admin = new JdbcTemplate(new DriverManagerDataSource(System.getenv("DB_URL"),
+        admin = new JdbcTemplate(new DriverManagerDataSource(System.getenv("DB_URL"),
                 System.getenv("PGUSER"), System.getenv("PGPASSWORD")));
         call("me", null, 401);
         venues("GET", "", null, 401);
@@ -90,6 +93,26 @@ class OwnerFlowTests {
             assertEquals("OWNER", me.get("role_code").asString());
             assertEquals(email, me.get("email").asString());
             assertTrue(me.get("trial_active").asBoolean());
+            business = UUID.fromString(me.get("id").asString());
+            assertEquals("Trial", me.get("subscription_status").asString());
+            assertTrue(me.get("renewal_requested_at").isNull());
+            admin.update("update tenants set paid_until=now()-interval '1 day' where id=?",business);
+            assertEquals("Expired",json.readTree(call("me",null,200).body()).get("subscription_status").asString());
+            venues("GET","",null,403);
+            call("renewal","{}",204);
+            var requested = json.readTree(call("me",null,200).body()).get("renewal_requested_at");
+            assertFalse(requested.isNull());
+            call("renewal","{}",204);
+            assertEquals(requested,json.readTree(call("me",null,200).body()).get("renewal_requested_at"));
+            venues("GET","",null,403);
+            admin.update("update tenants set grace_until=now()+interval '1 day' where id=?",business);
+            assertEquals("Grace period",json.readTree(call("me",null,200).body()).get("subscription_status").asString());
+            venues("GET","",null,200);
+            admin.update("update tenants set subscription_hold='Cancelled' where id=?",business);
+            call("renewal","{}",403);
+            venues("GET","",null,403);
+            admin.update("update tenants set subscription_hold=null,paid_until=now()+interval '30 days',grace_until=null where id=?",business);
+            assertEquals("Active",json.readTree(call("me",null,200).body()).get("subscription_status").asString());
             assertTrue(admin.queryForObject("select trial_ends_at-trial_started_at=interval '720 hours' from tenants where id=?",
                     Boolean.class, UUID.fromString(me.get("id").asString())));
             String location = "{\"name\":\"Rose\",\"address\":\"Lake Road\"}";
@@ -346,6 +369,11 @@ class OwnerFlowTests {
         call("activate-staff",activation,400);
         String credentials="username="+invite.get("login_id").asString()+"&password="+secret;
         call("login",credentials,204);
+        call("renewal","{}",403);
+        admin.update("update tenants set subscription_hold='Suspended' where id=?",business);
+        call("me",null,403);
+        api("PUT","/employee/tasks/"+task,"{}",403);
+        admin.update("update tenants set subscription_hold=null where id=?",business);
         var employee=json.readTree(call("me",null,200).body());
         assertEquals("STAFF",employee.get("role_code").asString());
         assertEquals(1,employee.get("tasks").size());

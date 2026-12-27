@@ -86,4 +86,5 @@ BEGIN
         RAISE EXCEPTION 'Password missing';
     END IF;
 END $$;
+GRANT EXECUTE ON FUNCTION public.subscription_open(uuid), public.request_renewal(), public.subscription_state(public.tenants) TO aavsar_runtime;
 COMMIT;

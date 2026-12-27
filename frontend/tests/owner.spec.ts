@@ -4,6 +4,35 @@ test.use({
   launchOptions: { channel: "msedge" },
 });
 for (const width of [1366, 390]) {
+  test("Expired owner requests renewal at " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    let requests = 0;
+    await page.route("**/api/auth/*", (route) => {
+      if (route.request().url().endsWith("/csrf"))
+        return route.fulfill({ json: { token: "test" } });
+      if (route.request().url().endsWith("/renewal")) {
+        requests++;
+        return route.fulfill({ status: 204 });
+      }
+      return route.fulfill({
+        json: {
+          id: "one",
+          role_code: "OWNER",
+          name: "Rose Hall",
+          subscription_status: "Expired",
+          renewal_requested_at: requests ? "2027-01-01" : null,
+        },
+      });
+    });
+    await page.goto("/");
+    await expect(page.getByText("Expired")).toBeVisible();
+    await expect(page.getByText("Bookings", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Request renewal" }).click();
+    await expect(page.getByText(/Awaiting review/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/Awaiting review/)).toBeVisible();
+    expect(requests).toBe(1);
+  });
   test("owner journey at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     let logged = false;
@@ -198,6 +227,7 @@ for (const width of [1366, 390]) {
                 name: "Royal Palace Banquet",
                 email: "owner@example.test",
                 role_code: "OWNER",
+                subscription_status: "Trial",
                 trial_active: true,
                 trial_started_at: new Date().toISOString(),
                 trial_ends_at: new Date(

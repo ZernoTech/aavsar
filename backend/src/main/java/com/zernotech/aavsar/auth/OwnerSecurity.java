@@ -1,6 +1,9 @@
 package com.zernotech.aavsar.auth;
 
 import java.util.UUID;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.context.annotation.*;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -35,6 +38,18 @@ class OwnerSecurity {
         };
     }
 
+    private AuthorizationManager<RequestAuthorizationContext> subscribed(JdbcTemplate db, String role) {
+        return (source, context) -> {
+            var auth = source.get();
+            if (auth.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals("ROLE_" + role))) {
+                return new AuthorizationDecision(false);
+            }
+            UUID business = UUID.fromString(auth.getName().split(":")[1]);
+            return new AuthorizationDecision(Boolean.TRUE.equals(db.queryForObject(
+                    "select public.subscription_open(?)", Boolean.class, business)));
+        };
+    }
+
     @Bean
     SecurityFilterChain security(HttpSecurity http, Environment env, JdbcTemplate db) throws Exception {
         if (!env.matchesProfiles("runtime")) {
@@ -42,13 +57,16 @@ class OwnerSecurity {
                     .anyRequest().denyAll()).build();
         }
         return http.authorizeHttpRequests(a -> a
-                .requestMatchers("/api/calendar/**", "/api/quotes/**", "/api/payments/**", "/api/bookings/**").hasRole("OWNER")
+                .requestMatchers("/api/calendar/**", "/api/quotes/**", "/api/payments/**", "/api/bookings/**").access(subscribed(db,"OWNER"))
                 .requestMatchers("/api/health", "/owner.html", "/api/auth/csrf",
                         "/api/auth/register", "/api/auth/activate", "/error").permitAll()
                 .requestMatchers("/api/auth/activate-staff").permitAll()
-                .requestMatchers("/api/auth/me").hasAnyRole("OWNER","STAFF")
-                .requestMatchers("/api/employee/**").hasRole("STAFF")
-                .requestMatchers("/api/venues", "/api/venues/**", "/api/contacts/**").hasRole("OWNER")
+                .requestMatchers("/api/auth/renewal").hasRole("OWNER")
+                .requestMatchers("/api/auth/me").access((source, ctx) ->
+                    source.get().getAuthorities().stream().anyMatch(grant -> grant.getAuthority().equals("ROLE_OWNER"))
+                        ? new AuthorizationDecision(true) : subscribed(db,"STAFF").authorize(source,ctx))
+                .requestMatchers("/api/employee/**").access(subscribed(db,"STAFF"))
+                .requestMatchers("/api/venues", "/api/venues/**", "/api/contacts/**").access(subscribed(db,"OWNER"))
                 .anyRequest().denyAll())
             .formLogin(f -> f.loginPage("/owner.html").loginProcessingUrl("/api/auth/login")
                 .successHandler((req,res,auth) -> {

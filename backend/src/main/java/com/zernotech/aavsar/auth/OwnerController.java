@@ -58,6 +58,18 @@ class OwnerController {
         return Map.of("login",handle);
     }
 
+    @PostMapping("/renewal")
+    @Transactional
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void renew(Principal principal) {
+        String[] ids = principal.getName().split(":");
+        db.queryForMap("select set_config('aavsar.user_id', ?, true), set_config('aavsar.tenant_id', ?, true)",
+                ids[0], ids[1]);
+        if (!Boolean.TRUE.equals(db.queryForObject("select public.request_renewal()", Boolean.class))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+    }
+
     @GetMapping("/me")
     @Transactional(readOnly=true)
     Object me(Principal principal) {
@@ -72,7 +84,9 @@ class OwnerController {
                 identity[0], identity[1]);
         return db.queryForList("""
             select t.id, t.name, u.email, m.role_code, t.trial_started_at, t.trial_ends_at,
-                   now() < t.trial_ends_at as trial_active
+                   now() < t.trial_ends_at as trial_active,
+                   public.subscription_state(t) as subscription_status,
+                   t.paid_until, t.grace_until, t.renewal_requested_at
             from tenants t join tenant_memberships m on m.tenant_id = t.id
             join app_users u on u.id = m.user_id
             where m.role_code = 'OWNER' and t.id = aavsar_tenant_id() and u.id = aavsar_user_id()

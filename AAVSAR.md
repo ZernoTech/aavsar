@@ -4,7 +4,7 @@
 
 Aavsar helps a venue team handle an event from the first enquiry through payment, equipment return and closeout. Customers can continue to negotiate and pay offline. Owners use the management dashboard. Employees sign in to a smaller workspace that reflects their permissions.
 
-**Scope of this edition.** This guide covers the local workspace through Flyway V24. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
+**Scope of this edition.** This guide covers the local workspace through Flyway V25. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
 
 | What you want to do | Start here |
 |---|---|
@@ -249,6 +249,14 @@ As owner, open **Staff → Task board**, select the helper, choose **All** and r
 
 Saving a breakdown records costs only. It does not pay vendors or change customer receipts. Vendor balances and statutory net profit reporting remain future work.
 
+## Business subscriptions
+
+Open **Account → Aavsar subscription**. Each business keeps its original 30-day trial. The server uses the database clock and exclusive expiry timestamps. Paid terms replace trial access. An optional grace period extends paid access. Suspended and Cancelled override dates. Businesses without trial or paid dates have expired access.
+
+Trial, Active and Grace period allow normal work subject to existing roles. Expired owners can sign in and request renewal. Suspended and cancelled owners should contact ZERNO. Staff cannot use business operations during a restriction. Refresh the page to see changes.
+
+**Request renewal** records a single pending timestamp for ZERNO review. It does not send email, collect money or change access. Only a platform operator with database administration access can currently set paid_until, grace_until or subscription_hold and clear renewal_requested_at after processing. No price, automatic grace period or billing provider has been chosen. Keep this workflow in testing until platform administration and audited approvals are available.
+
 ## Operating expenses and profit and loss
 
 1. As owner, open **Expenses → Operating expenses**. Record shared costs here. Keep costs specific to a booking in Event expenses to avoid counting them twice.
@@ -313,6 +321,7 @@ Flyway versions cover database changes. Frontend work and the pitch deck are tra
 | V22 | Optional staff permission to start preparation, start and complete an event, with employee attribution |
 | V23 | Owner-managed itemised direct expenses and event cost revision history |
 | V24 | Operating expenses, recurring schedules and profit and loss by currency |
+| V25 | Subscription access checks and owner renewal requests |
 
 A customer can have many enquiries. Each enquiry can have multiple quote revisions and at most one accepted quote. Payments link to the agreed quotation. Bookings link to enquiries, reserved spaces, stage history, tasks and stock allocations. Staff access links a worker to the business and their effective role. Preserve tenant keys across joins, reports and exports.
 
@@ -368,7 +377,7 @@ The following items are proposed work. They are not commitments or activated fea
 1. **Delegated operations.** Separate permissions for booking creation, edits, confirmation, cancellation, quotation preparation, negotiation, acceptance and printing. Add server checks and audit tests for each action.
 2. **Financial and inventory controls.** Separate payment and stock write permissions. Design corrections, refunds, reversals and approvals with traceable history.
 3. **Account security.** Plan verified email delivery, password recovery, failed-login controls and multifactor authentication.
-4. **SaaS operations.** Define subscription plans, trial expiry handling, billing, support workflows and tenant administration.
+4. **SaaS operations.** Define subscription plans, renewal approvals, billing, support workflows and tenant administration.
 5. **Production readiness.** Rehearse backup restoration, migration rollback procedures, HTTPS deployment, secret management, monitoring, export handling and incident recovery. Local test success alone does not establish deployment readiness.
 
 Keep the internal venue workflow as the priority. Public venue discovery and marketing websites remain a separate future initiative.
