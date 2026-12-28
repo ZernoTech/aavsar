@@ -33,6 +33,8 @@ for (const width of [390, 1366])
             name: "Venue",
             months: 1,
             inr: 999,
+            spaces: 2,
+            staff: 5,
           });
           published = true;
           return route.fulfill({ status: 204 });
@@ -49,7 +51,8 @@ for (const width of [390, 1366])
                       {
                         at: requested,
                         until: requested,
-                        reference: "TEST-9",
+                        reference: "",
+                        number: "RH-01122026-0001",
                         by: "zerno",
                       },
                     ]
@@ -62,7 +65,7 @@ for (const width of [390, 1366])
             id: "one",
             requested,
             through: "2030-01-01",
-            reference: "TEST-9",
+            reference: "",
           });
           approved = true;
           return route.fulfill({ status: 204 });
@@ -75,6 +78,8 @@ for (const width of [390, 1366])
     await page.getByLabel("Plan name").fill("Venue");
     await page.getByLabel("Full term price").fill("999");
     page.once("dialog", (dialog) => dialog.accept());
+    await page.getByLabel("Active space limit").fill("2");
+    await page.getByLabel("Active staff limit").fill("5");
     await page.getByText("Publish plan").click();
     await expect(page.getByText(/per month/)).toBeVisible();
     await expect(page.getByText("Rose <Hall>")).toBeVisible();
@@ -85,11 +90,11 @@ for (const width of [390, 1366])
       .getByLabel("Filter subscriptions")
       .selectOption("Pending renewal");
     await page.getByLabel("Paid through").fill("2030-01-01");
-    await page.getByLabel("Approval reference").fill("TEST-9");
+
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Approve renewal" }).click();
     await expect(page.getByText("No matching businesses.")).toBeVisible();
     await page.getByLabel("Filter subscriptions").selectOption("Active");
     await page.getByText("Approval history").click();
-    await expect(page.getByText(/TEST-9/)).toBeVisible();
+    await expect(page.getByText(/RH-01122026-0001/)).toBeVisible();
   });

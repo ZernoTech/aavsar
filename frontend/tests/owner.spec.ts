@@ -22,6 +22,23 @@ for (const width of [1366, 390]) {
           role_code: "OWNER",
           name: "Rose Hall",
           subscription_status: "Expired",
+          current_plan: {
+            name: "Silver",
+            id: "s",
+            months: 1,
+            inr: 1999,
+            spaces: 2,
+            staff: 5,
+          },
+          space_count: 1,
+          staff_count: 2,
+          renewals: [
+            {
+              number: "RH-01122026-0001",
+              at: "2026-12-01T00:00:00Z",
+              until: "2027-02-24T00:00:00+05:30",
+            },
+          ],
           plans: published
             ? [{ id: "annual", name: "Venue", months: 12, inr: 9999 }]
             : [],
@@ -34,6 +51,10 @@ for (const width of [1366, 390]) {
     });
     await page.goto("/");
     await expect(page.getByText("Expired")).toBeVisible();
+    await expect(page.getByText("2 / 5")).toBeVisible();
+    await page.getByText(/Subscription history/).click();
+    await expect(page.getByText("RH-01122026-0001")).toBeVisible();
+    await expect(page.getByText(/Paid through 23 Feb 2027/)).toBeVisible();
     if (!published) {
       await expect(
         page.getByText(/ZERNO has no published plans/),

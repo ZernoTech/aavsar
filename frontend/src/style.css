@@ -1496,3 +1496,65 @@ dd {
 .operating .tools label {
   min-width: 0;
 }
+.subscription {
+  margin: 24px 0;
+  overflow-wrap: anywhere;
+}
+.termSummary {
+  background: #103d36;
+  color: #fff;
+  border-radius: 16px;
+  padding: 20px;
+  line-height: 1.6;
+}
+.termSummary span {
+  color: #f8d791;
+  font-weight: 700;
+}
+.termSummary h3 {
+  font: 24px Georgia;
+  margin: 6px 0 12px;
+  color: white;
+}
+.capacityGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.capacityGrid div {
+  padding: 14px;
+  background: #edf5f0;
+  border-radius: 12px;
+  display: grid;
+  gap: 6px;
+}
+.capacityGrid progress,
+.subscription select {
+  width: 100%;
+  min-width: 0;
+  accent-color: #14715b;
+}
+.subscription select {
+  border: 1px solid #b7ccc4;
+  border-radius: 10px;
+  background: white;
+  margin-top: 8px;
+  padding: 12px;
+  font: inherit;
+}
+.termHistory {
+  margin-bottom: 14px;
+}
+.termHistory summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 10px 0;
+}
+.termHistory div {
+  margin: 5px 0;
+}
+.termHistory > div {
+  border-top: 1px solid #dfe7df;
+  padding: 12px 0;
+}

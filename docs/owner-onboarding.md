@@ -17,11 +17,11 @@ Flyway V3 expects a privileged migration account able to provision rows under fo
 
 ## Verification
 
-Use an isolated PostgreSQL 16 database. Apply V1–V27 as administrator before running scripts/create-runtime.sql on a fresh cluster. For fixture tests set DB_URL to that disposable aavsar_db, supply PGUSER and PGPASSWORD for its test administrator, seed the two sample businesses from src/test/sql/tenant_isolation.sql before the SET LOCAL ROLE statement, and commit those fixtures only in the disposable database. Set DB_PASSWORD for the restricted login, SPRING_PROFILES_ACTIVE=runtime and AAVSAR_TEST_FIXTURES=true before running mvnw.cmd test from backend. Never enable fixtures against a shared database.
+Use an isolated PostgreSQL 16 database. Apply V1–V30 as administrator before running scripts/create-runtime.sql on a fresh cluster. For fixture tests set DB_URL to that disposable aavsar_db, supply PGUSER and PGPASSWORD for its test administrator, seed the two sample businesses from src/test/sql/tenant_isolation.sql before the SET LOCAL ROLE statement, and commit those fixtures only in the disposable database. Set DB_PASSWORD for the restricted login, SPRING_PROFILES_ACTIVE=runtime and AAVSAR_TEST_FIXTURES=true before running mvnw.cmd test from backend. Never enable fixtures against a shared database.
 
 Before public launch add verified email delivery, rate limiting, account recovery, an authenticated admin console, HTTPS and subscription enforcement. Keep this development instance on loopback.
 
-## Local migration to V27
+## Local migration to V30
 
 From the project root run .\backend\scripts\migrate-local.ps1 in a separate PowerShell window. It runs Flyway via the Spring context test with local postgres credentials. Check backend/target/local-migration.log before restarting the runtime. V26 adds a separate platform service. V27 grants the existing service accounts access to the plan functions. Restart both services after migrating. Use -SetupPlatform only when provisioning the platform role for the first time. The venue runtime has no platform grants. For new installations create the runtime role after applying the migrations.
 

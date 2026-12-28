@@ -4,7 +4,7 @@
 
 Aavsar helps a venue team handle an event from the first enquiry through payment, equipment return and closeout. Customers can continue to negotiate and pay offline. Owners use the management dashboard. Employees sign in to a smaller workspace that reflects their permissions.
 
-**Scope of this edition.** This guide covers the local workspace through Flyway V28. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
+**Scope of this edition.** This guide covers the local workspace through Flyway V30. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
 
 | What you want to do | Start here |
 |---|---|
@@ -256,7 +256,7 @@ This local operator console has a separate login, database role, port and sessio
 1. For the first local installation run `./backend/scripts/migrate-local.ps1 -SetupPlatform` in PowerShell. Enter the postgres migration password and then create the aavsar_platform database password twice. Check for COMMIT. Only run this provisioning switch once per local cluster.
 2. Run `./backend/scripts/start-platform.ps1` in a separate terminal. Enter the platform database password. Leave the window open. Each start prints a new local browser password. Keep it private.
 3. Visit [ZERNO](http://127.0.0.1:8083/) and sign in as **zerno** using the browser password from the terminal. Filter by **Pending renewal** and check the business ID and request date. Only subscription information is shown.
-4. Approve only after independent verification. Enter the last included day in India and an invoice or ticket reference. The term must extend existing access. Confirmation immediately activates the business and clears the pending request. A duplicate approval cannot repeat the change. Check **Approval history** and refresh the owner's Account page. This records no customer receipts or platform revenue.
+4. Approve only after independent verification. Check the last included day in India. An invoice or ticket reference is optional. The term must extend existing access. Confirmation immediately activates the business and clears the pending request. A duplicate approval cannot repeat the change. Check **Approval history** and refresh the owner's Account page. This records no customer receipts or platform revenue.
 5. Sign out. The console uses a single local operator identity. History records that identity, time, reference and term. Do not use real payment details in references.
 
 For regression tests use a disposable cluster with both roles and two test businesses. Set a pending renewal for Rose Hall alone. With the platform profile, its database password, a fresh ZERNO_SECRET of at least 24 characters and AAVSAR_PLATFORM_FIXTURES=true, run PlatformTests separately from the runtime suite. Never enable either fixture flag for customer data.
@@ -267,7 +267,24 @@ Open **Subscription plans & pricing** in ZERNO. Publish a name, Monthly or Annua
 
 Owners refresh **Account**, select a renewal plan and request review. With no published plans the manual request flow remains available. The request saves the name, period and price. Archiving cannot change pending terms or approved history. Existing manual terms retain their dates without a retroactive price. If a pending manual request has no plan, publish the offer first. The owner can then choose it under Account and select **Attach plan to request**. Refresh Super Admin before approving. This updates the request timestamp and leaves paid access unchanged until approval.
 
-For plan requests, ZERNO verifies payment independently and approves the calculated last day with a reference. The term starts today in India or after current coverage, whichever is later. Partial days of existing coverage round up. Calendar months clamp to the last valid date. A monthly renewal of access through 23 January 2028 covers 24 January through 23 February 2028. This workflow records terms only. It does not charge a card, issue a tax invoice, renew automatically or change feature permissions.
+For plan requests, ZERNO verifies payment independently and approves the calculated last day. The approval number is automatic. The term starts today in India or after current coverage, whichever is later. Partial days of existing coverage round up. Calendar months clamp to the last valid date. A monthly renewal of access through 23 January 2028 covers 24 January through 23 February 2028. This workflow records terms only. It does not charge a card, issue a tax invoice, renew automatically or change feature permissions.
+
+## Owner history and capacity
+
+Open **Account → Aavsar subscription** to see the approved plan, paid-through date in India, remaining days and active space and staff counts. Expand **Subscription history** for approved terms. Refresh plans after changing spaces or staff to reload the counts.
+
+Each approval receives a number such as RPB-28122026-0001. The prefix comes from the business name at the first approval or migration. Matching initials receive a suffix such as RPB2. The date is the approval date in India (DDMMYYYY). Each business has a separate serial starting at 0001, continuing across dates and expanding after 9999. Earlier approvals use their original approval dates and chronological order. The database retains the old V29 identifiers. The optional external reference stays in the admin history and may repeat. The approval number is separate from payment receipts and tax invoices.
+
+When publishing a plan, enter optional positive whole-number limits for active spaces across all venues and active staff records including people without logins. Blank means unlimited. Existing offers are unlimited. Archive and republish to change an offer for future requests. Existing terms and pending offers keep their saved limits. On approval the new limits take effect immediately, even for early renewals. Existing records remain available. At or above capacity additions and reactivations are blocked until usage falls below the limit or an appropriate new term is approved.
+
+### Testing the active limits
+
+Use a separate empty test business in a local test installation. Published plans appear for every owner. Leave existing Silver accounts alone.
+
+1. Publish a temporary monthly plan with a space limit of 2 and a staff limit of 2. Request it from the test owner account, approve in Super Admin and refresh Account. Check both counters show 0 / 2. Archive the test offer after approval to prevent further requests.
+2. Create a venue and add Space A and Space B. Try Space C. Expect a limit message. Archive unused Space B and add Space C. Restore B while full to check the same restriction. Archive C before restoring B.
+3. Add two staff records under Staff → Directory. A third should be refused even without login access. Deactivate an unassigned test employee, add the third, then try reactivating the inactive employee. Expect the same limit message. Deactivate the third before retrying.
+4. Refresh Account. Both counts should be 2 / 2. A different business should retain its original usage and plan.
 
 ## Business subscriptions
 
@@ -345,6 +362,8 @@ Flyway versions cover database changes. Frontend work and the pitch deck are tra
 | V26 | ZERNO subscription directory and audited manual approvals |
 | V27 | Monthly and annual INR plans, saved prices and calculated renewal terms |
 | V28 | Owner selection for pending manual renewals and stale approval protection |
+| V29 | Unique approval numbers, owner history and active staff and space limits |
+| V30 | Business initials, IST approval date and business-specific serial numbers |
 
 A customer can have many enquiries. Each enquiry can have multiple quote revisions and at most one accepted quote. Payments link to the agreed quotation. Bookings link to enquiries, reserved spaces, stage history, tasks and stock allocations. Staff access links a worker to the business and their effective role. Preserve tenant keys across joins, reports and exports.
 

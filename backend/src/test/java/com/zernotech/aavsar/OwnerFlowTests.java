@@ -116,7 +116,7 @@ class OwnerFlowTests {
             assertTrue(admin.queryForObject("select trial_ends_at-trial_started_at=interval '720 hours' from tenants where id=?",
                     Boolean.class, UUID.fromString(me.get("id").asString())));
             var beforePlan=admin.queryForObject("select renewal_requested_at from tenants where id=?",java.time.OffsetDateTime.class,business);
-            admin.queryForObject("select public.publish_plan('Annual',12,9999)",Boolean.class);
+            admin.queryForObject("select public.publish_plan('Annual',12,9999,2,2)",Boolean.class);
             var offer=json.readTree(call("me",null,200).body()).get("plans").get(0);
             call("renewal","{\"plan\":\""+UUID.randomUUID()+"\"}",403);
             call("renewal","{\"plan\":\""+offer.get("id").asString()+"\"}",204);
@@ -126,7 +126,14 @@ class OwnerFlowTests {
             assertEquals(offer,json.readTree(call("me",null,200).body()).get("requested_plan"));
             assertFalse(admin.queryForObject("select public.platform_approve(id,requested,current_date+900,'test','ref') from public.platform_directory() where id=?",Boolean.class,business));
             assertTrue(admin.queryForObject("select public.platform_approve(id,requested,proposed_end,'test','ref') from public.platform_directory() where id=?",Boolean.class,business));
-            assertEquals(offer,json.readTree(call("me",null,200).body()).get("current_plan"));
+            var account=json.readTree(call("me",null,200).body());
+            assertEquals(offer,account.get("current_plan"));
+            assertEquals(1,account.get("renewals").size());
+            var approval=account.get("renewals").get(0);
+            String stamp=java.time.OffsetDateTime.parse(approval.get("at").asString())
+                .atZoneSameInstant(java.time.ZoneId.of("Asia/Kolkata"))
+                .format(java.time.format.DateTimeFormatter.ofPattern("ddMMyyyy"));
+            assertEquals((source.equals("SELF")?"GH":"GH2")+"-"+stamp+"-0001",approval.get("number").asString());
             String location = "{\"name\":\"Rose\",\"address\":\"Lake Road\"}";
             String room = "{\"name\":\"Blue\",\"capacity\":250}";
             assertTrue(json.readTree(venues("GET", "", null, 200)).get("venues").isEmpty());
@@ -188,6 +195,7 @@ class OwnerFlowTests {
             venues("PUT", hall, lawn.replace("[\"PARKING\",\"STAGE\"]","[]"), 204);
             assertTrue(json.readTree(venues("GET", "", null, 200)).get("halls").get(0).get("facilities").isEmpty());
             String otherSpace = json.readTree(venues("POST", venue + "/halls", lawn.replace("Garden","Second"), 201)).get("id").asString();
+            venues("POST",venue+"/halls",lawn.replace("Garden","Third"),422);
             String contact = """
                     {"name":"Sample Owner","phone":"12345 67890","email":""}
                     """;
@@ -340,6 +348,7 @@ class OwnerFlowTests {
             """;
         api("POST",directory,member,200);
         api("POST",directory,member.replace("Anita","Sana"),200);
+        api("POST",directory,member.replace("Anita","Third"),422);
         var team=json.readTree(api("GET","/bookings",null,200)).get("staff");
         assertEquals(2,team.size());
         String firstStaff=team.get(0).get("id").asString();

@@ -44,7 +44,7 @@ class PlatformTests {
         var row=json.readTree(send("/platform/businesses",null,null,200)).get(0);
         assertEquals("Rose Hall",row.get("business").asString());
         String body=json.writeValueAsString(java.util.Map.of("id",row.get("id"),"requested",row.get("requested"),
-            "through",LocalDate.now().plusYears(1).toString(),"reference","Test renewal"));
+            "through",LocalDate.now().plusYears(1).toString(),"reference",""));
         send("/platform/approve",body,"bad",403);
         send("/platform/approve",body,token,204);
         send("/platform/approve",body,token,409);
@@ -52,6 +52,7 @@ class PlatformTests {
         assertTrue(all.get(0).get("requested").isNull());
         assertEquals("Active",all.get(1).get("status").asString());
         assertEquals(1,all.get(1).get("history").size());
+        assertTrue(all.get(1).get("history").get(0).get("number").asString().matches("RH-[0-9]{8}-0001"));
         assertEquals(0,all.get(0).get("history").size());
     }
 }

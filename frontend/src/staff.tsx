@@ -66,9 +66,11 @@ export function Staff({
       });
       if (!res.ok) {
         say(
-          res.status === 409
-            ? "Refresh and check open tasks and staff availability before retrying."
-            : "Check the fields and your sign-in.",
+          res.status === 422
+            ? "Active staff limit reached. Review usage in Account before adding or reactivating records."
+            : res.status === 409
+              ? "Refresh and check open tasks and staff availability before retrying."
+              : "Check the fields and your sign-in.",
         );
         return;
       }

@@ -87,13 +87,16 @@ class OwnerController {
                    now() < t.trial_ends_at as trial_active,
                    public.subscription_state(t) as subscription_status,
                    t.paid_until, t.grace_until, t.renewal_requested_at,
-                   t.current_plan::text, t.requested_plan::text, public.plan_catalog()::text as plans
+                   t.current_plan::text, t.requested_plan::text, public.plan_catalog()::text as plans,
+                   public.owner_subscription_history()::text as renewals,
+                   (select count(*) from public.halls where tenant_id=t.id and active) as space_count,
+                   (select count(*) from public.venue_staff where tenant_id=t.id and active) as staff_count
             from tenants t join tenant_memberships m on m.tenant_id = t.id
             join app_users u on u.id = m.user_id
             where m.role_code = 'OWNER' and t.id = aavsar_tenant_id() and u.id = aavsar_user_id()
             """).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
         var mapper = new tools.jackson.databind.json.JsonMapper();
-        for (String field : List.of("current_plan","requested_plan","plans")) {
+        for (String field : List.of("current_plan","requested_plan","plans","renewals")) {
             profile.computeIfPresent(field, (key,value) -> mapper.readTree(value.toString()));
         }
         return profile;

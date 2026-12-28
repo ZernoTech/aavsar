@@ -186,7 +186,27 @@
                 name="amount"
                 required
             /></label>
+            <label
+              >Active space limit<input
+                name="spaces"
+                type="number"
+                min="1"
+                max="2147483647"
+                placeholder="Unlimited"
+            /></label>
+            <label
+              >Active staff limit<input
+                name="staff"
+                type="number"
+                min="1"
+                max="2147483647"
+                placeholder="Unlimited"
+            /></label>
             <button class="primary">Publish plan</button>
+            <small
+              >Limits apply on approval. Existing records stay available. Leave
+              blank for unlimited.</small
+            >
           </form>
           <div id="catalog"></div>
         </details>
@@ -229,11 +249,11 @@
             selected day in India. Approval does not collect money.
           </p>
           <form>
-            <label>Paid through (IST)<input type="date" required /></label>
+            <small>Approval number generated automatically</small
+            ><label>Paid through (IST)<input type="date" required /></label>
             <label
-              >Approval reference<input
+              >Approval reference (optional)<input
                 type="text"
-                required
                 maxlength="100"
                 placeholder="Invoice or ticket ID"
             /></label>
@@ -262,7 +282,11 @@
             style: "currency",
             currency: "INR",
           }) +
-          (p.months === 12 ? " per year" : " per month")
+          (p.months === 12 ? " per year" : " per month") +
+          " · Spaces " +
+          (p.spaces ?? "unlimited") +
+          " · Staff " +
+          (p.staff ?? "unlimited")
         );
       }
       async function changePlan(path, body) {
@@ -299,6 +323,8 @@
           plan = {
             name: f.get("label").trim(),
             months: Number(f.get("months")),
+            spaces: Number(f.get("spaces")) || undefined,
+            staff: Number(f.get("staff")) || undefined,
             inr: Number(f.get("amount")),
           };
         if (
@@ -395,10 +421,7 @@
               const [day, ref, button] = e.target.elements,
                 reference = ref.value.trim(),
                 through = day.value;
-              if (!reference) {
-                ref.focus();
-                return;
-              }
+
               if (
                 !confirm(
                   "Approve " +
@@ -454,7 +477,8 @@
               " · " +
               h.by +
               " · " +
-              h.reference +
+              (h.number || "Legacy approval") +
+              (h.reference ? " · " + h.reference : "") +
               (h.plan ? " · " + price(h.plan) : "") +
               " · Access ends " +
               date(h.until);

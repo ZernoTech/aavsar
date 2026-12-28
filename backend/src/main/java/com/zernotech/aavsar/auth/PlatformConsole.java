@@ -78,14 +78,16 @@ class PlatformConsole {
 
     record Plan(@NotBlank @Size(max=60) String name, int months,
                 @NotNull @jakarta.validation.constraints.Positive
-                @jakarta.validation.constraints.Digits(integer=10,fraction=2) java.math.BigDecimal inr) {}
+                @jakarta.validation.constraints.Digits(integer=10,fraction=2) java.math.BigDecimal inr,
+                @jakarta.validation.constraints.Positive Integer spaces,
+                @jakarta.validation.constraints.Positive Integer staff) {}
 
     @PostMapping("/platform/plans")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void publish(@Valid @RequestBody Plan plan) {
         if (plan.months()!=1 && plan.months()!=12) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        if (!Boolean.TRUE.equals(db.queryForObject("select public.publish_plan(?,?,?)",Boolean.class,
-                plan.name().strip(),plan.months(),plan.inr()))) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (!Boolean.TRUE.equals(db.queryForObject("select public.publish_plan(?,?,?,?,?)",Boolean.class,
+                plan.name().strip(),plan.months(),plan.inr(),plan.spaces(),plan.staff()))) throw new ResponseStatusException(HttpStatus.CONFLICT);
     }
 
     @PostMapping("/platform/plans/{id}/archive")
@@ -96,7 +98,7 @@ class PlatformConsole {
     }
 
     record Approval(@NotNull UUID id, @NotNull OffsetDateTime requested, @NotNull LocalDate through,
-                    @NotBlank @Size(max=100) String reference) {}
+                    @Size(max=100) String reference) {}
 
     @PostMapping("/platform/approve")
     @ResponseStatus(HttpStatus.NO_CONTENT)

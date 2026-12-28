@@ -187,13 +187,15 @@ export function Venues({
       });
       if (!res.ok) {
         say(
-          res.status === 409
-            ? "That name is already used. Check archived spaces too."
-            : res.status === 400
-              ? "Check the required details and capacity."
-              : res.status === 401 || res.status === 403
-                ? "Sign in again to check your access."
-                : "Could not save. Reload and try again.",
+          res.status === 422
+            ? "Active space limit reached. Review usage in Account before adding or reactivating records."
+            : res.status === 409
+              ? "That name is already used. Check archived spaces too."
+              : res.status === 400
+                ? "Check the required details and capacity."
+                : res.status === 401 || res.status === 403
+                  ? "Sign in again to check your access."
+                  : "Could not save. Reload and try again.",
         );
         return;
       }

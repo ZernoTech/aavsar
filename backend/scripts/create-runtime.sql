@@ -88,4 +88,5 @@ BEGIN
 END $$;
 GRANT EXECUTE ON FUNCTION public.subscription_open(uuid), public.subscription_state(public.tenants) TO aavsar_runtime;
 GRANT EXECUTE ON FUNCTION public.plan_catalog(), public.request_plan(uuid) TO aavsar_runtime;
+GRANT EXECUTE ON FUNCTION public.owner_subscription_history() TO aavsar_runtime;
 COMMIT;

@@ -27,7 +27,14 @@ import "@fontsource/fraunces/400.css";
 import "./style.css";
 
 import { Employee, type EmployeeProfile } from "./employee";
-type Plan = { id: string; name: string; months: number; inr: number };
+type Plan = {
+  spaces?: number;
+  staff?: number;
+  id: string;
+  name: string;
+  months: number;
+  inr: number;
+};
 function planLabel(p: Plan) {
   return (
     p.name +
@@ -38,6 +45,9 @@ function planLabel(p: Plan) {
 }
 type Owner = {
   plans?: Plan[];
+  space_count?: number;
+  staff_count?: number;
+  renewals?: { at: string; until: string; number: string; plan?: Plan }[];
   current_plan?: Plan;
   requested_plan?: Plan;
   id: string;
@@ -259,6 +269,38 @@ const icons = [
   ShieldCheck,
   CircleUserRound,
 ];
+function paidThrough(iso: string) {
+  return new Date(Date.parse(iso) - 1).toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    dateStyle: "medium",
+  });
+}
+function Capacity({
+  label,
+  used,
+  cap,
+}: {
+  label: string;
+  used: number;
+  cap?: number;
+}) {
+  return (
+    <div>
+      <small>{label}</small>
+      <strong>
+        {used} / {cap ?? "Unlimited"}
+      </strong>
+      {cap && (
+        <>
+          <progress aria-label={label} value={Math.min(used, cap)} max={cap} />
+          <span>
+            {used >= cap ? "Limit reached" : cap - used + " available"}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
 function Subscription({
   owner,
   refresh,
@@ -291,9 +333,61 @@ function Subscription({
     }
   }
   return (
-    <section>
+    <section className="subscription">
       <h2>Aavsar subscription</h2>
-      <strong className="badge">{status}</strong>
+      <div className="termSummary">
+        <span>{status}</span>
+        <h3>
+          {owner.current_plan
+            ? planLabel(owner.current_plan)
+            : owner.paid_until
+              ? "Manual subscription"
+              : "Free trial"}
+        </h3>
+        {owner.paid_until && (
+          <div>Paid through {paidThrough(owner.paid_until)} IST</div>
+        )}
+        {status === "Active" && owner.paid_until && (
+          <div>
+            {Math.max(
+              0,
+              Math.ceil((Date.parse(owner.paid_until) - Date.now()) / 86400000),
+            )}{" "}
+            days remaining
+          </div>
+        )}
+      </div>
+      <div className="capacityGrid">
+        <Capacity
+          label="Active spaces"
+          used={owner.space_count ?? 0}
+          cap={owner.current_plan?.spaces}
+        />
+        <Capacity
+          label="Active staff"
+          used={owner.staff_count ?? 0}
+          cap={owner.current_plan?.staff}
+        />
+      </div>
+      <details className="termHistory">
+        <summary>Subscription history · {owner.renewals?.length ?? 0}</summary>
+        {!owner.renewals?.length && <p>No approved renewals yet.</p>}
+        {owner.renewals?.map((r) => (
+          <div key={r.number}>
+            <strong>{r.number}</strong>
+            <div>{r.plan ? planLabel(r.plan) : "Manual subscription"}</div>
+            <small>
+              Approved{" "}
+              {new Date(r.at).toLocaleString("en-IN", {
+                timeZone: "Asia/Kolkata",
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}{" "}
+              IST · Paid through {paidThrough(r.until)}
+            </small>
+          </div>
+        ))}
+      </details>
       {!requested && !["Suspended", "Cancelled"].includes(status) && (
         <div>
           {!plans.length && (
@@ -311,16 +405,9 @@ function Subscription({
           </button>
         </div>
       )}
-      {owner.current_plan && (
-        <p>Approved plan · {planLabel(owner.current_plan)}</p>
-      )}
       {requested && <p>Requested plan · {planLabel(requested)}</p>}
-      {owner.paid_until ? (
-        <p>Paid term ends {new Date(owner.paid_until).toLocaleString()}</p>
-      ) : (
-        owner.trial_ends_at && (
-          <p>Trial ends {new Date(owner.trial_ends_at).toLocaleString()}</p>
-        )
+      {!owner.paid_until && owner.trial_ends_at && (
+        <p>Trial ends {new Date(owner.trial_ends_at).toLocaleString()}</p>
       )}
       {status === "Grace period" && owner.grace_until && (
         <p>
@@ -356,6 +443,12 @@ function Subscription({
                 ))}
               </select>
             </label>
+          )}
+          {selected && (
+            <p>
+              On approval · Active spaces {selected.spaces ?? "unlimited"} ·
+              Active staff {selected.staff ?? "unlimited"}
+            </p>
           )}
           <button
             className="primary"
