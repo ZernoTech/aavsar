@@ -1,5 +1,11 @@
 # Owner onboarding for local development
 
+## Windows startup
+
+Run Configure Aavsar.cmd once. Enter the existing runtime and platform database passwords, then choose Gmail or preview. The launchers validate database logins and save each separately. Both services share the email setting. Start Aavsar.cmd starts the owner website and both services, skipping ports already in use. Start ZERNO.cmd starts only Super Admin. Allow the servers time to start.
+
+Windows DPAPI protects the files aavsar_runtime.dpapi, aavsar_platform.dpapi and owner-mail.dpapi in %LOCALAPPDATA%\ZERNO\Aavsar. Processes running as this Windows user can access them. Run Configure Aavsar.cmd again after changing the Gmail app password and restart the services. To forget saved startup settings, remove only those three files. The separate platform-login.dpapi file stores the Super Admin browser password.
+
 ## Website sign-up
 
 Apply V32, then restart the owner service with backend/scripts/start-runtime.ps1. Enter the aavsar_runtime database password and choose Gmail (G) or local preview (P). Each service has its own mail configuration. For deployment, supply the SMTP settings to both services independently.
@@ -7,6 +13,12 @@ Apply V32, then restart the owner service with backend/scripts/start-runtime.ps1
 On port 5173 choose Register, enter a business and unused email, then choose Send verification code. Keep that window open. Use the newest six-digit code within five minutes, choose a password and start the trial. The owner app signs in automatically. The separate invitation path uses Activate with code.
 
 Each code allows five attempts. Resending after 60 seconds replaces it. Requests are limited to five per mailbox and 30 per client address in an hour. Gmail dot and plus variants share eligibility. An existing account or outstanding invitation can prevent a new code. Before deployment, configure trusted proxy handling for client addresses. The trial begins only after successful verification.
+
+## Owner sign-in by email
+
+Apply V34 and restart the owner runtime. Choose **Sign in with email OTP** and enter an existing owner address. Keep the same browser session open. Enter the latest six-digit sign-in code within five minutes and choose **Verify and sign in**. Password login remains available. Staff and platform operators use their existing credentials.
+
+The sign-in code works once and allows five attempts. Resend after 60 seconds. Limits are five sends per owner and 30 requests per client address per hour. Resetting the password invalidates earlier sign-in codes. The runtime uses its own SMTP settings or local preview for .test accounts.
 
 ## Owner password recovery
 

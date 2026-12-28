@@ -44,7 +44,14 @@ h2{font:30px Georgia}#notice{font-size:14px}#details{overflow-wrap:anywhere}
 <form id="login" method="post" hidden><h2>Welcome back</h2>
 <label>Email<input required type="email" name="username" autocomplete="username"></label>
 <label>Password<input type="password" name="password" required autocomplete="current-password"></label>
-<button>Sign in</button><button type="button" data-tab="forgot">Forgot password?</button></form>
+<button>Sign in</button><button type="button" data-tab="send-login-code">Sign in with email OTP</button><button type="button" data-tab="forgot">Forgot password?</button></form>
+<form id="send-login-code" method="post" hidden><h2>Sign in with email OTP</h2>
+<label>Owner email<input type="email" name="email" maxlength="254" required autocomplete="email"></label>
+<button>Send sign-in code</button></form>
+<form id="login-code" method="post" hidden><h2>Enter your sign-in code</h2>
+<input name="email" type="hidden">
+<label>6-digit email code<input name="code" pattern="[0-9]{6}" inputmode="numeric" required autocomplete="one-time-code"></label>
+<button>Verify and sign in</button><button type="button" id="retryLogin">Resend code</button></form>
 <form id="forgot" method="post" hidden><h2>Forgot password?</h2>
 <label>Owner email<input type="email" name="email" maxlength="254" required autocomplete="email"></label>
 <button>Send reset code</button></form>
@@ -78,6 +85,7 @@ for(const input of document.querySelectorAll('input[type=password]')){
 }
 el('resend').onclick=()=>el('register').requestSubmit()
 el('retryReset').onclick=()=>el('forgot').requestSubmit()
+el('retryLogin').onclick=()=>el('send-login-code').requestSubmit()
 function show(mode,message=''){
  document.querySelector('nav').hidden=mode==='logout'
  for(const button of document.querySelectorAll('[data-tab]'))button.setAttribute('aria-pressed',button.dataset.tab===mode)
@@ -107,6 +115,16 @@ for(const form of document.forms)form.onsubmit=async event=>{
  'Content-Type':urlencoded?'application/x-www-form-urlencoded':'application/json'},
  body:urlencoded?new URLSearchParams(data):JSON.stringify(Object.fromEntries(data))})
  if(!response.ok){show(mode,mode==='login'?'Sign-in failed. Check your email and password.':mode==='activate'?'Check your password and code. Codes expire after 24 hours and work once.':'Request failed. Check the details and try again.');return}
+ if(mode==='send-login-code'){
+   const {preview}=await response.json()
+   const fields=el('login-code').elements
+   fields.email.value=data.get('email')
+   fields.code.value=''
+   el('retryLogin').disabled=true
+   setTimeout(()=>el('retryLogin').disabled=false,60000)
+   show('login-code','If this is an owner account, check '+(preview?'MailPreview':'your inbox and spam folder')+'. Enter the latest sign-in code here within five minutes.')
+   return
+ }
  if(mode==='forgot'){
    const {challenge,preview}=await response.json()
    const fields=el('reset').elements
@@ -133,7 +151,7 @@ for(const form of document.forms)form.onsubmit=async event=>{
  if(mode==='reset')show('login','Password changed. Sign in again on each device.')
  if(mode==='verify')show('login','Your 30-day trial has started. Sign in to continue.')
  if(mode==='activate')show('login','Account activated. Sign in to see your trial dates.')
- if(mode==='login'&&!await account())show('login','Unable to load your account.')
+ if((mode==='login'||mode==='login-code')&&!await account())show('login','Unable to load your account.')
  if(mode==='logout')show('login','Signed out.')
  }catch{show(mode,'Unable to reach Aavsar. Please retry.')}finally{submit.disabled=false}
 }

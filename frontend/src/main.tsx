@@ -120,6 +120,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
     return () => window.clearTimeout(timer);
   }, [seconds]);
   const recovery = mode === "forgot" || mode === "reset";
+  const emailLogin = mode === "send-login-code" || mode === "login-code";
   const newOwnerPassword = ["verify", "activate", "reset"].includes(mode);
   async function requestCode(email: string, business: string) {
     wait(true);
@@ -127,15 +128,19 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
     try {
       const data = new FormData();
       data.set("email", email);
-      if (!recovery) data.set("business", business);
-      const response = await post(recovery ? "forgot" : "register", data);
+      if (!recovery && !emailLogin) data.set("business", business);
+      const response = await post(emailLogin ? "send-login-code" : recovery ? "forgot" : "register", data);
       if (!response.ok)
         return notice(response.status === 400
           ? "Check the name and email. Local preview requires a .test address."
           : "Email delivery is unavailable. Please try again later.");
       const { challenge, preview } = await response.json();
-      setSignup({ email, business, challenge });
+      setSignup({ email, business, challenge: challenge ?? "" });
       setSeconds(60);
+      if (emailLogin)
+        return switchTo("login-code", preview
+          ? "For a registered test owner, check the local MailPreview folder."
+          : "If this email belongs to an owner, check your inbox and spam folder. Use the newest sign-in code in this window.");
       if (recovery)
         return switchTo("reset", preview
           ? "For a registered test owner, check the local MailPreview folder."
@@ -157,7 +162,9 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
     notice("");
     try {
       const data = new FormData(event.currentTarget);
-      if (mode === "forgot") return await requestCode(String(data.get("email")).trim(), "");
+      if (mode === "forgot" || mode === "send-login-code")
+        return await requestCode(String(data.get("email")).trim(), "");
+      if (mode === "login-code") data.set("email", signup.email);
       if (mode === "reset" && data.get("password") !== data.get("confirm"))
         return notice("The passwords don’t match. Enter the same password twice.");
       if (mode === "register")
@@ -167,6 +174,11 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
         data.set("email", signup.email);
       }
       const result = await post(mode, data);
+      if (mode === "login-code") {
+        if (!result.ok) return notice("Check the latest sign-in code. After five attempts or five minutes, request another code.");
+        await refresh();
+        return;
+      }
       if (mode === "reset") {
         if (!result.ok)
           return notice("Check your latest code. Request a new one after five attempts or five minutes.");
@@ -241,6 +253,8 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                 ? "Activate staff account"
                 : mode === "activate"
                   ? "Activate account"
+                  : mode === "send-login-code" ? "Sign in with email OTP"
+                  : mode === "login-code" ? "Enter your sign-in code"
                   : mode === "forgot" ? "Forgot password?"
                   : mode === "reset" ? "Reset owner password"
                   : mode === "verify" ? "Verify your email" : "Register your venue"}
@@ -253,7 +267,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
               </label>
             )}
             {mode === "forgot" && <p>Enter your registered owner email to receive a six-digit code.</p>}
-            {mode === "verify" || mode === "reset" ? (
+            {mode === "verify" || mode === "reset" || mode === "login-code" ? (
               <>
                 <p>{signup.business && signup.business + " · "}{signup.email}</p>
                 <label>
@@ -282,7 +296,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                 <input name="code" required autoComplete="one-time-code" />
               </label>
             )}
-            {mode !== "register" && mode !== "forgot" && (
+            {!emailLogin && mode !== "register" && mode !== "forgot" && (
               <>
                 <PasswordField
                   label={mode === "login"
@@ -310,6 +324,8 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                 ? "Please wait…"
                 : mode === "login"
                   ? "Sign in"
+                  : mode === "send-login-code" ? "Send sign-in code"
+                  : mode === "login-code" ? "Verify and sign in"
                   : mode === "forgot" ? "Send reset code"
                   : mode === "reset" ? "Reset password"
                   : mode === "register"
@@ -320,7 +336,12 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
               <ArrowRight />
             </button>
           </form>
-          {mode === "login" && <button type="button" disabled={busy} onClick={() => switchTo("forgot")}>Forgot password?</button>}
+          {mode === "login" && (
+            <div className="tools">
+              <button type="button" disabled={busy} onClick={() => switchTo("send-login-code")}>Sign in with email OTP</button>
+              <button type="button" disabled={busy} onClick={() => switchTo("forgot")}>Forgot password?</button>
+            </div>
+          )}
           <div className="switch">
             {Object.entries({
               login: "Sign in",

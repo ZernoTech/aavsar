@@ -35,22 +35,10 @@ $env:DB_URL = 'jdbc:postgresql://127.0.0.1:5432/aavsar_db'
 $env:SERVER_ADDRESS = '127.0.0.1'
 $env:ZERNO_LOCAL_LOGIN = "true"
 $env:SERVER_PORT = '8083'
-& "$PSScriptRoot/mail-settings.ps1"
-$psql = Join-Path $env:ProgramFiles 'PostgreSQL\16\bin\psql.exe'
-for ($attempt = 1; $attempt -le 3; $attempt++) {
-    $secret = Read-Host 'Database password for aavsar_platform (separate from zerno and postgres)' -AsSecureString
-    if (!(Test-Path $psql)) { break }
-    try {
-        $env:PGPASSWORD = [Net.NetworkCredential]::new('', $secret).Password
-        & $psql -X -w -h 127.0.0.1 -p 5432 -U aavsar_platform -d aavsar_db -c 'SELECT 1' | Out-Null
-        if ($LASTEXITCODE -eq 0) { break }
-    } finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
-    $secret.Dispose()
-    if ($attempt -eq 3) { throw 'Platform database login failed. Server not started.' }
-    Write-Warning 'Database connection failed. Check the error above and try again.'
-}
+. "$PSScriptRoot/local-settings.ps1"
 try {
-    $env:DB_PASSWORD = [Net.NetworkCredential]::new('', $secret).Password
+    $env:DB_PASSWORD = Get-AavsarDatabasePassword aavsar_platform
+    & "$PSScriptRoot/mail-settings.ps1"
     $login = ConvertTo-SecureString (Get-Content -LiteralPath $file -Raw).Trim()
     try { $env:ZERNO_SECRET = [Net.NetworkCredential]::new('', $login).Password }
     finally { $login.Dispose() }
@@ -59,5 +47,5 @@ try {
     if ($LASTEXITCODE) { throw 'See backend/target/platform.log' }
 } finally {
     Remove-Item Env:ZERNO_LOCAL_LOGIN,Env:DB_PASSWORD,Env:ZERNO_SECRET,Env:ZERNO_MAIL_PASSWORD,Env:ZERNO_MAIL_USER,Env:ZERNO_MAIL_FROM,Env:ZERNO_MAIL_HOST,Env:ZERNO_MAIL_PORT,Env:ZERNO_MAIL_OWNER_URL,Env:ZERNO_MAIL_MODE -ErrorAction SilentlyContinue
-    $secret.Dispose()
+
 }

@@ -1,6 +1,11 @@
 package com.zernotech.aavsar.auth;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.security.SecureRandom;
@@ -53,9 +58,56 @@ class OwnerRecovery {
         try {
             mail.execute(() -> {
                 try { OwnerMail.send(env,local,email,subject,body); }
-                catch (Exception ex) { log.warn("Owner recovery email delivery failed ({})",ex.getClass().getSimpleName()); }
+                catch (Exception ex) { log.warn("Owner email delivery failed ({})",ex.getClass().getSimpleName()); }
             });
-        } catch (RejectedExecutionException ex) { log.warn("Owner recovery email queue full"); }
+        } catch (RejectedExecutionException ex) { log.warn("Owner email queue full"); }
+    }
+
+    private record LoginChallenge(String email, UUID nonce) {}
+    record LoginCode(@NotBlank @Email @Size(max=254) String email, @NotBlank @Pattern(regexp="[0-9]{6}") String code) {}
+
+    @PostMapping("/send-login-code")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    Map<String,Boolean> sendLoginCode(@Valid @RequestBody Request request, HttpServletRequest http) {
+        String email = request.email().strip().toLowerCase(Locale.ROOT);
+        boolean local = preview(email);
+        UUID nonce = UUID.randomUUID();
+        String code = String.format(Locale.ROOT,"%06d",random.nextInt(1000000));
+        if (Boolean.TRUE.equals(db.queryForObject("select public.issue_owner_login(?,?,?)",Boolean.class,
+                email,WebsiteRegistration.digest(nonce,code),http.getRemoteAddr()))) {
+            http.getSession().setAttribute("ownerLoginChallenge",new LoginChallenge(email,nonce));
+            enqueue(local,email,"Your Aavsar sign-in code","""
+                Enter this code in the Aavsar window where you requested it.
+
+                %s
+
+                This code expires in five minutes and works once. Keep it private.
+                If you did not request a sign-in code, ignore this email.
+
+                ZERNO Technologies
+                """.formatted(code));
+        }
+        return Map.of("preview",local);
+    }
+
+    @PostMapping("/login-code")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void loginCode(@Valid @RequestBody LoginCode request, HttpServletRequest http, HttpServletResponse response) {
+        var session = http.getSession(false);
+        if (session == null || !(session.getAttribute("ownerLoginChallenge") instanceof LoginChallenge challenge)
+                || !challenge.email().equals(request.email().strip().toLowerCase(Locale.ROOT)))
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        var auth = db.query("select * from public.consume_owner_login(?,?)", (row,i) ->
+            UsernamePasswordAuthenticationToken.authenticated(
+                row.getString("owner_id")+":"+row.getString("tenant"), null,
+                AuthorityUtils.createAuthorityList("ROLE_OWNER","VERSION_"+row.getString("stamp"))),
+            challenge.email(),WebsiteRegistration.digest(challenge.nonce(),request.code()))
+            .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        session.invalidate();
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(auth);
+        SecurityContextHolder.setContext(context);
+        new HttpSessionSecurityContextRepository().saveContext(context,http,response);
     }
 
     @PostMapping("/forgot")

@@ -80,6 +80,7 @@ class OwnerSecurity {
                         "/api/auth/register", "/api/auth/verify", "/api/auth/activate", "/error").permitAll()
                 .requestMatchers("/api/auth/activate-staff").permitAll()
                 .requestMatchers("/api/auth/forgot", "/api/auth/reset").permitAll()
+                .requestMatchers("/api/auth/send-login-code", "/api/auth/login-code").anonymous()
                 .requestMatchers("/api/auth/renewal").hasRole("OWNER")
                 .requestMatchers("/api/auth/me").access((source, ctx) ->
                     source.get().getAuthorities().stream().anyMatch(grant -> grant.getAuthority().equals("ROLE_OWNER"))
