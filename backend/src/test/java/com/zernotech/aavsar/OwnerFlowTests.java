@@ -2,8 +2,18 @@ package com.zernotech.aavsar;
 
 import java.net.*;
 import java.net.http.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -12,24 +22,73 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties={"ZERNO_MAIL_MODE=preview", "server.address=127.0.0.1"})
 @EnabledIfEnvironmentVariable(named="AAVSAR_TEST_FIXTURES", matches="true")
 class OwnerFlowTests {
+    @TempDir static Path mailbox;
+
+    @DynamicPropertySource
+    static void preview(DynamicPropertyRegistry properties) {
+        properties.add("LOCALAPPDATA", () -> mailbox.toString());
+    }
+
+    // Read only this test's local previews, including asynchronously delivered messages.
+    String readCode(String email, String subject) throws Exception {
+        Path dir = mailbox.resolve("ZERNO/Aavsar/MailPreview");
+        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
+        while (System.nanoTime() < deadline) {
+            if (Files.isDirectory(dir)) {
+                try (var files = Files.list(dir)) {
+                    for (Path file : files.toList()) {
+                        String message = Files.readString(file);
+                        if (!message.startsWith("To: " + email + "\nSubject: " + subject + "\n")) continue;
+                        var code = Pattern.compile("(?m)^[0-9]{6}$").matcher(message);
+                        if (code.find()) {
+                            Files.delete(file);
+                            return code.group();
+                        }
+                    }
+                }
+            }
+            Thread.sleep(50);
+        }
+        return fail("Missing local preview for " + subject);
+    }
+
+    void registerOwner(String email, String password) throws Exception {
+        String registration = json.writeValueAsString(Map.of("email", email, "business", "Garden Hall"));
+        var response = json.readTree(call("register", registration, 200).body());
+        assertTrue(response.get("preview").asBoolean());
+        call("register", registration, 200); // Cooldown must preserve the original code.
+        String code = readCode(email, "Verify your Aavsar email");
+        String proof = json.writeValueAsString(Map.of("email", email, "code", code,
+            "challenge", response.get("challenge").asString(), "password", password));
+        call("verify", proof, 201);
+        call("verify", proof, 400);
+    }
     @Value("${local.server.port}") int port;
     String previousRent;
     String otherStaff,otherRole,otherBooking,foreignExpense;
-    HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+    private static HttpClient browser() {
+        return HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+    }
+    HttpClient client = browser();
     JsonMapper json = new JsonMapper();
 
     HttpResponse<String> call(String path, String body, int status) throws Exception {
+        return call(client, path, body, status);
+    }
+
+    HttpResponse<String> call(HttpClient browser, String path, String body, int status) throws Exception {
         var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/" + path));
         if (body != null) {
-            var token = json.readTree(call("csrf", null, 200).body()).get("token").asString();
+            var token = json.readTree(call(browser, "csrf", null, 200).body()).get("token").asString();
             req.header("X-CSRF-TOKEN", token).header("Content-Type",
                     path.equals("login") ? "application/x-www-form-urlencoded" : "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body));
         }
-        var response = client.send(req.build(), HttpResponse.BodyHandlers.ofString());
+        var response = browser.send(req.build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(status, response.statusCode(), path);
         return response;
     }
@@ -53,10 +112,109 @@ class OwnerFlowTests {
     JdbcTemplate admin;
     UUID business;
 
+    private String requestLogin(String email) throws Exception {
+        String request = json.writeValueAsString(Map.of("email", email));
+        var reply = json.readTree(call("send-login-code", request, 202).body());
+        assertTrue(reply.get("preview").asBoolean());
+        assertFalse(reply.has("code"));
+        return readCode(email, "Your Aavsar sign-in code");
+    }
+
+    private String wrongCode(String code) {
+        return code.equals("000000") ? "000001" : "000000";
+    }
+
     @Test
-    void onboarding() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    void rejectedPasswordsStayPrivate(CapturedOutput output) throws Exception {
+        String rejected = "private-" + UUID.randomUUID();
+        String body = json.writeValueAsString(Map.of("email", "owner@example.test",
+            "code", "012345", "challenge", UUID.randomUUID(), "password", rejected));
+        assertTrue(call("verify", body, 400).body().isEmpty());
+        assertFalse(output.getAll().contains(rejected));
+    }
+
+    @Test
+    void expiredLoginCodeFailsAndCanBeReplaced() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        registerOwner(email, "Example9!");
+        String code = requestLogin(email);
+        assertEquals(1, admin.update("""
+            update owner_login_codes set issued=now()-interval '6 minutes'
+            where account=(select account_id from public.owner_login(?))
+            """, email));
+        call("login-code", json.writeValueAsString(Map.of("email", email, "code", code)), 401);
+        call("me", null, 401);
+        String replacement = requestLogin(email);
+        call("login-code", json.writeValueAsString(Map.of("email", email, "code", replacement)), 204);
+    }
+
+    @Test
+    void emailLoginRequiresOriginalBrowserAndCorrectCode() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        registerOwner(email, "Example9!");
+        String code = requestLogin(email);
+        String proof = json.writeValueAsString(Map.of("email", email, "code", code));
+        try (var other = browser()) {
+            call(other, "login-code", proof, 401);
+            call(other, "me", null, 401);
+        }
+        call("login-code", json.writeValueAsString(Map.of("email", email, "code", wrongCode(code))), 401);
+        call("me", null, 401);
+        call("login-code", proof, 204);
+        assertEquals(email, json.readTree(call("me", null, 200).body()).get("email").asString());
+        call("logout", "", 204);
+        call("login-code", proof, 401);
+    }
+
+    @Test
+    void fiveWrongAttemptsBlockEvenTheCorrectLoginCode() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        registerOwner(email, "Example9!");
+        String code = requestLogin(email);
+        String wrong = json.writeValueAsString(Map.of("email", email, "code", wrongCode(code)));
+        for (int i = 0; i < 5; i++) call("login-code", wrong, 401);
+        call("login-code", json.writeValueAsString(Map.of("email", email, "code", code)), 401);
+        call("me", null, 401);
+    }
+
+    @Test
+    void resetRejectsReplayAndRevokesSessionsAndPendingCodes() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        registerOwner(email, "Example9!");
+        String login = "username=" + email + "&password=";
+        try (var signedIn = browser()) {
+            call(signedIn, "login", login + "Example9!", 204);
+            call(signedIn, "me", null, 200);
+            String pending = requestLogin(email);
+            String request = json.writeValueAsString(Map.of("email", email));
+            var challenge = json.readTree(call("forgot", request, 202).body()).get("challenge").asString();
+            String code = readCode(email, "Reset your Aavsar owner password");
+            var fields = new java.util.HashMap<>(Map.of("email", email, "challenge", challenge,
+                "password", "Changed8!", "confirm", "Changed8!", "code", wrongCode(code)));
+            call("reset", json.writeValueAsString(fields), 400);
+            fields.put("code", code);
+            fields.put("confirm", "Mismatch8!");
+            call("reset", json.writeValueAsString(fields), 400);
+            fields.put("confirm", "Changed8!");
+            String reset = json.writeValueAsString(fields);
+            call("reset", reset, 204);
+            call("reset", reset, 400);
+            call(signedIn, "me", null, 401);
+            call("login-code", json.writeValueAsString(Map.of("email", email, "code", pending)), 401);
+            call("login", login + "Example9!", 401);
+            call("login", login + "Changed8!", 204);
+        }
+    }
+
+    @org.junit.jupiter.api.BeforeEach
+    void fixtureAdmin() {
         admin = new JdbcTemplate(new DriverManagerDataSource(System.getenv("DB_URL"),
                 System.getenv("PGUSER"), System.getenv("PGPASSWORD")));
+    }
+
+    @Test
+    void onboarding() throws Exception {
         call("me", null, 401);
         venues("GET", "", null, 401);
         String previousVenue = null;
@@ -67,26 +225,24 @@ class OwnerFlowTests {
         String previousSlot = null;
         for (String source : new String[]{"SELF", "ADMIN"}) {
             String email = UUID.randomUUID() + "@example.test";
-            String password = UUID.randomUUID().toString();
-            String registration = "{\"email\":\"" + email + "\",\"business\":\"Garden Hall\"}";
-            if (source.equals("SELF")) {
-                call("register", registration, 202);
-                call("register", registration, 202);
-            } else {
-                admin.update("insert into owner_requests(email,business,source) values (?, 'Garden Hall','ADMIN')", email);
-            }
-            String code = UUID.randomUUID().toString();
+            String password = "Garden9!" + UUID.randomUUID().toString().substring(0, 8);
             String login = "username=" + email + "&password=" + password;
             call("login", login, 401);
-            String activation = "{\"code\":\"" + code + "\",\"password\":\"" + password + "\"}";
-            assertEquals(1, admin.update("""
-                update owner_requests set code_digest=sha256(convert_to(?, 'UTF8')),
-                expires_at=now()-interval '1 hour' where email=? and source=?
-                """, code, email, source));
-            call("activate", activation, 400);
-            admin.update("update owner_requests set expires_at=now()+interval '1 hour' where email=?", email);
-            call("activate", activation, 201);
-            call("activate", activation, 400);
+            if (source.equals("SELF")) {
+                registerOwner(email, password);
+            } else {
+                admin.update("insert into owner_requests(email,business,source) values (?, 'Garden Hall','ADMIN')", email);
+                String code = UUID.randomUUID().toString();
+                String activation = json.writeValueAsString(Map.of("code", code, "password", password));
+                assertEquals(1, admin.update("""
+                    update owner_requests set code_digest=sha256(convert_to(?, 'UTF8')),
+                    expires_at=now()-interval '1 hour' where email=? and source=?
+                    """, code, email, source));
+                call("activate", activation, 400);
+                admin.update("update owner_requests set expires_at=now()+interval '1 hour' where email=?", email);
+                call("activate", activation, 201);
+                call("activate", activation, 400);
+            }
             call("login", login + "wrong", 401);
             call("login", login, 204);
             var me = json.readTree(call("me", null, 200).body());

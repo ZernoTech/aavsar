@@ -1,7 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-test.use({ launchOptions: { channel: "msedge" } });
 for (const width of [390, 1366])
   test("Platform renewal " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

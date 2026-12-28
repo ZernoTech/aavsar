@@ -9,7 +9,7 @@
 
 Run `npm run build` for type checking and a production bundle. Deploy behind a same-origin reverse proxy for /api. The Vite development proxy is local only.
 
-With the development server running and Microsoft Edge installed, use `npm test` for the phone and desktop journeys. Browser tests stub authentication and do not write to the database.
+With Microsoft Edge installed, use `npm test` for the phone and desktop journeys. Playwright starts an isolated Vite server on port 5174 with no API proxy. The tests mock authentication and business requests. For the full frontend and backend checks, see [Verification](../docs/owner-onboarding.md#verification).
 
 ## Space pricing and packages
 

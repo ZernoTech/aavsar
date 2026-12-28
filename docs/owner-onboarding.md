@@ -58,7 +58,13 @@ Flyway V3 expects a privileged migration account able to provision rows under fo
 
 ## Verification
 
-Use an isolated PostgreSQL 16 database. Apply V1–V31 as administrator before running scripts/create-runtime.sql on a fresh cluster. For fixture tests set DB_URL to that disposable aavsar_db, supply PGUSER and PGPASSWORD for its test administrator, seed the two sample businesses from src/test/sql/tenant_isolation.sql before the SET LOCAL ROLE statement, and commit those fixtures only in the disposable database. Set DB_PASSWORD for the restricted login, SPRING_PROFILES_ACTIVE=runtime and AAVSAR_TEST_FIXTURES=true before running mvnw.cmd test from backend. Never enable fixtures against a shared database.
+On Windows, double-click **Check Aavsar.cmd** in the project root. For an unattended run use `& '.\Check Aavsar.cmd' --no-pause` from PowerShell. The command exits with a nonzero status if a step fails. Use Java 21, PostgreSQL 16 installed under Program Files, Node 24, Microsoft Edge and the Maven wrapper. Run `npm ci` in frontend after a fresh checkout. Keep port 5174 available.
+
+1. The frontend build checks TypeScript and bundles the site.
+2. Playwright starts a separate local test site without the development API proxy. It uses mocked HTTP responses for browser workflows.
+3. The backend runner starts a temporary PostgreSQL cluster on loopback with generated credentials. It applies all versioned SQL files in order, creates the restricted roles, seeds two businesses and runs the platform and runtime suites separately. Codes come from local preview files. It shuts down the test cluster and removes its directory on normal completion or test failure. Never enable these fixtures against a shared database.
+
+For backend checks alone, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File backend\scripts\test-local.ps1` from the project root. The separate process keeps test environment variables local. These checks exercise a fresh schema. Rehearse Flyway upgrades from an existing database separately.
 
 Before public launch verify live email delivery, rate limiting, account recovery, admin authentication, HTTPS and subscription enforcement. Keep this development instance on loopback.
 

@@ -1,8 +1,4 @@
 import { test, expect } from "@playwright/test";
-test.use({
-  baseURL: "http://127.0.0.1:5173",
-  launchOptions: { channel: "msedge" },
-});
 for (const width of [1366, 390]) {
   test("Expired owner requests renewal at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
@@ -118,7 +114,7 @@ for (const width of [1366, 390]) {
       else {
         const b = req.postDataJSON();
         history.unshift({
-          id: "quote-test",
+          id: "quote-test-" + (history.length + 1),
           revision: history.length + 1,
           issued_at: "2027-02-01",
           currency: "INR",
@@ -307,8 +303,13 @@ for (const width of [1366, 390]) {
     );
     await page.goto("/");
     await page.getByLabel("Owner email").fill("owner@example.test");
-    await page.getByLabel("Password").fill("sample-only-owner-password");
-    await page.getByRole("button", { name: "Sign in" }).click();
+    const password = page.getByLabel("Password", { exact: true });
+    await password.fill("sample-only-owner-password");
+    await page.getByRole("button", { name: "Show password", exact: true }).click();
+    await expect(password).toHaveAttribute("type", "text");
+    await page.getByRole("button", { name: "Hide password", exact: true }).click();
+    await expect(password).toHaveAttribute("type", "password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByText("Royal Palace Banquet")).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({
