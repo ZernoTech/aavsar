@@ -26,12 +26,17 @@ class OwnerRecovery {
     private final JdbcTemplate db;
     private final Environment env;
     private final PasswordEncoder passwords;
+    private final AuthenticationLimits limits;
+    private final WorkspaceSessions sessions;
     private final SecureRandom random = new SecureRandom();
     private final ThreadPoolExecutor mail = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(32), Thread.ofPlatform().daemon().name("owner-mail-",0).factory());
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OwnerRecovery.class);
 
-    OwnerRecovery(JdbcTemplate db, Environment env, PasswordEncoder passwords) {
+    OwnerRecovery(JdbcTemplate db, Environment env, PasswordEncoder passwords, AuthenticationLimits limits,
+                  WorkspaceSessions sessions) {
+        this.sessions = sessions;
+        this.limits = limits;
         this.db = db;
         this.env = env;
         this.passwords = passwords;
@@ -71,6 +76,7 @@ class OwnerRecovery {
     Map<String,Boolean> sendLoginCode(@Valid @RequestBody Request request, HttpServletRequest http) {
         String email = request.email().strip().toLowerCase(Locale.ROOT);
         boolean local = preview(email);
+        limits.send(email, http);
         UUID nonce = UUID.randomUUID();
         String code = String.format(Locale.ROOT,"%06d",random.nextInt(1000000));
         if (Boolean.TRUE.equals(db.queryForObject("select public.issue_owner_login(?,?,?)",Boolean.class,
@@ -93,6 +99,7 @@ class OwnerRecovery {
     @PostMapping("/login-code")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void loginCode(@Valid @RequestBody LoginCode request, HttpServletRequest http, HttpServletResponse response) {
+        limits.verify(request.email(), http);
         var session = http.getSession(false);
         if (session == null || !(session.getAttribute("ownerLoginChallenge") instanceof LoginChallenge challenge)
                 || !challenge.email().equals(request.email().strip().toLowerCase(Locale.ROOT)))
@@ -102,8 +109,12 @@ class OwnerRecovery {
                 row.getString("owner_id")+":"+row.getString("tenant"), null,
                 AuthorityUtils.createAuthorityList("ROLE_OWNER","VERSION_"+row.getString("stamp"))),
             challenge.email(),WebsiteRegistration.digest(challenge.nonce(),request.code()))
-            .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+            .stream().findFirst().orElseThrow(() -> {
+                sessions.failed(challenge.email(),"OTP_FAILED",http);
+                return new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+            });
         session.invalidate();
+        sessions.start(http,auth,"EMAIL_OTP");
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(auth);
         SecurityContextHolder.setContext(context);
@@ -115,6 +126,7 @@ class OwnerRecovery {
     Map<String,Object> forgot(@Valid @RequestBody Request request, HttpServletRequest http) {
         String email = request.email().strip().toLowerCase(Locale.ROOT);
         boolean local = preview(email);
+        limits.send(email, http);
         UUID challenge = UUID.randomUUID();
         String code = String.format(Locale.ROOT,"%06d",random.nextInt(1000000));
         if (Boolean.TRUE.equals(db.queryForObject("select public.issue_owner_reset(?,?,?)",Boolean.class,
@@ -135,8 +147,9 @@ class OwnerRecovery {
 
     @PostMapping("/reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void reset(@Valid @RequestBody Reset request) {
+    void reset(@Valid @RequestBody Reset request, HttpServletRequest http) {
         String email = request.email().strip().toLowerCase(Locale.ROOT);
+        limits.verify(email, http);
         boolean local = preview(email);
         if (!request.password().equals(request.confirm()) ||
             !Boolean.TRUE.equals(db.queryForObject("select public.finish_owner_reset(?,?,?)",Boolean.class,

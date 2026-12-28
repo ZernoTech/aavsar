@@ -56,6 +56,33 @@ Both paths activate one new business and its first OWNER atomically. The 30-day 
 
 Flyway V3 expects a privileged migration account able to provision rows under forced row security. Run the web server only with the runtime profile. The local database login can invoke narrowly scoped functions for requests, activation and login. Protect that credential as the login function returns password hashes to the application. The app obtains the user and tenant identifiers from the authenticated session and checks active membership on each profile read.
 
+## Sessions and account history
+
+Apply V35 before starting this version of the owner runtime. Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File backend\scripts\migrate-local.ps1` from the repository root and keep the migration password private. Restart the owner service after the migration succeeds.
+
+Owners can open **Account → Signed-in devices** even when business operations are paused. Each row represents a browser session, so another browser or an Incognito window can appear as a second device on the same computer. Browser labels are estimates. Compare sign-in and last active times in IST to distinguish similar sessions. Refresh devices to see changes, or sign out a single session or all other sessions. The current browser stays signed in. Revocation blocks subsequent protected requests. It cannot erase previously displayed records on an offline device.
+
+Owner and staff sessions expire after 30 minutes without activity or 12 hours after signing in. The React workspace checks access once a minute while visible and on focus. Background checks alone do not renew activity. ZERNO Super Admin retains its separate 15-minute session timeout. Staff activity and owner-initiated staff sign-out remain under **Users & security**.
+
+**Sign-in history** shows the latest 50 events for the signed-in owner in this business. V35 records successful password and email OTP logins, rejected password submissions for existing owners, rejected sign-in codes with a matching browser challenge, password resets, explicit sign-outs, remote sign-outs and detected timeouts. It does not store passwords, codes, session cookies or raw browser headers. The 50-row display limit does not delete older records. Set an appropriate retention policy before production.
+
+History persists in PostgreSQL. Live sessions use the current application process. Restarting the service ends sessions and does not create a sign-out event for each browser. Use a shared session registry before deploying multiple runtime instances.
+
+## Sign-in and code limits
+
+The owner service checks password attempts for owners and staff. The platform service checks ZERNO logins separately. Within a 15-minute window the first five password attempts for a normalized sign-in ID can proceed. The next attempt is blocked until the window ends. Successful authentication clears that ID's failure count. Each client IP also has a budget of 30 failed attempts per 15 minutes. In-flight requests reserve capacity. Blocked requests do not restart the timer. Owners can still use email sign-in during a password cooldown.
+
+The owner service also applies the following combined request limits across registration, email login and password recovery. Each fixed window starts with its first request. Repeated submissions count even if delivery is suppressed.
+
+| Operation | Per email address | Per client IP |
+| --- | --- | --- |
+| Code requests | 8 per hour | 30 per hour |
+| Code verification | 15 per minute | 60 per minute |
+
+These limits apply to unknown addresses too. HTTP 429 includes Retry-After in seconds. PostgreSQL separately enforces the existing per-purpose send quotas, resend cooldown, five verification attempts per code and expiry. A generic send response does not guarantee delivery.
+
+The additional request counters are local to each process and reset on restart. Use a shared rate limiter before scaling to multiple instances. Configure trusted proxy forwarding before deployment and check that unrelated users are not all counted under a single proxy IP. The local Vite proxy can group multiple browsers under loopback.
+
 ## Verification
 
 On Windows, double-click **Check Aavsar.cmd** in the project root. For an unattended run use `& '.\Check Aavsar.cmd' --no-pause` from PowerShell. The command exits with a nonzero status if a step fails. Use Java 21, PostgreSQL 16 installed under Program Files, Node 24, Microsoft Edge and the Maven wrapper. Run `npm ci` in frontend after a fresh checkout. Keep port 5174 available.
@@ -74,9 +101,9 @@ From the project root run .\backend\scripts\migrate-local.ps1 in a separate Powe
 
 ## Multi-business release check
 
-Run the service under the runtime profile with the restricted login. The startup check inspects public tables with a tenant_id column, including new business tables. Require active and forced row security and deny TRUNCATE. The three authentication tables owner_requests, owner_credentials and staff_access require function-only access. Check the named tables and database grants if startup fails. Keep migration credentials out of the running service.
+Run the service under the runtime profile with the restricted login. Startup requires active and forced row security and denies TRUNCATE access for tenants, app_users and business tables with a tenant_id column. The runtime role must use functions to access owner_requests, owner_credentials, staff_access, website_codes, website_send_limits, owner_resets and owner_login_codes. Startup fails if any of these seven tables are missing or the role has direct table or column permissions. Apply migrations through at least V34 and check the named tables and grants if startup fails. Keep migration credentials out of the running service.
 
-On a disposable copy only, after passing the two-business fixture tests, disable row security on operating_expenses and grant the runtime login SELECT on the encoded column of staff_access. Run the runtime context test again. Expect startup to fail and name both tables. Discard that copy. This check catches configuration drift at startup. Continue testing policy behavior with different tenants because an enabled policy can still be too broad.
+Run Check Aavsar.cmd to verify the startup checks on the disposable database. RuntimeDatabaseCheckTests simulates a missing table, unexpected privileges and missing forced row security. Each change rolls back. OwnerFlowTests also signs in two independent businesses with separate cookies, alternates venue reads, checks denied cross-business edits and verifies that signing out one owner leaves the other signed in.
 
 Venues belong to the authenticated business. Space names must be unique within a venue, including archived halls. Owners can edit names and capacities and restore archived halls. The database uses tenant row policies and a composite foreign key to keep halls within their own business.
 V6 adds space_type and facilities to the existing halls table. The /halls routes remain compatible with previous clients. On update, omitted attributes retain their existing values. An empty facilities list clears the amenities.

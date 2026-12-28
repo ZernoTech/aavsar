@@ -262,6 +262,7 @@ for (const width of [1366, 390]) {
     });
     await page.route("**/api/auth/*", (route) => {
       const action = route.request().url().split("/").pop();
+      if (action === "sessions") return route.fulfill({ json: { devices: [], history: [] } });
       if (action === "csrf") return route.fulfill({ json: { token: "test" } });
       if (action === "me")
         return logged

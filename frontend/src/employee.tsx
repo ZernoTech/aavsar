@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { roles, type Role } from "./security";
 export type EmployeeProfile = {
   id: string;
@@ -112,12 +112,6 @@ export function Employee({
   const [msg, say] = useState("");
   const [busy, wait] = useState(false);
   const [filter, select] = useState("Open");
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, 60000);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
   const today = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Kolkata",
   }).format(new Date());

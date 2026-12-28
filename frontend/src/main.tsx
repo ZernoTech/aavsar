@@ -1,4 +1,5 @@
 import { Security } from "./security";
+import { Sessions } from "./sessions";
 import { Expenses } from "./expenses";
 import { Eye, EyeOff, ReceiptText, ShieldCheck } from "lucide-react";
 import type { InputHTMLAttributes } from "react";
@@ -108,6 +109,15 @@ function PasswordField({ label, ...props }: InputHTMLAttributes<HTMLInputElement
   );
 }
 
+function retryMessage(response: Response) {
+  const seconds = Number(response.headers.get("Retry-After"));
+  if (!Number.isFinite(seconds) || seconds <= 0) return "Too many attempts. Please try again later.";
+  const minutes = Math.ceil(seconds / 60);
+  return "Too many attempts. Try again in " + (seconds < 60
+    ? seconds + (seconds === 1 ? " second." : " seconds.")
+    : minutes + (minutes === 1 ? " minute." : " minutes."));
+}
+
 function SignIn({ refresh }: { refresh: () => Promise<void> }) {
   const [mode, setMode] = useState("login");
   const [message, notice] = useState("");
@@ -130,6 +140,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
       data.set("email", email);
       if (!recovery && !emailLogin) data.set("business", business);
       const response = await post(emailLogin ? "send-login-code" : recovery ? "forgot" : "register", data);
+      if (response.status === 429) return notice(retryMessage(response));
       if (!response.ok)
         return notice(response.status === 400
           ? "Check the name and email. Local preview requires a .test address."
@@ -174,6 +185,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
         data.set("email", signup.email);
       }
       const result = await post(mode, data);
+      if (result.status === 429) return notice(retryMessage(result));
       if (mode === "login-code") {
         if (!result.ok) return notice("Check the latest sign-in code. After five attempts or five minutes, request another code.");
         await refresh();
@@ -847,6 +859,7 @@ function Dashboard({
                 ))}
               </dl>
               <Subscription refresh={refresh} owner={owner} />
+              <Sessions />
               <button className="primary" onClick={logout}>
                 <LogOut />
                 Sign out
@@ -861,9 +874,12 @@ function Dashboard({
 function App() {
   const [owner, set] = useState<Owner | EmployeeProfile | null>();
   const [failed, fail] = useState(false);
-  async function refresh() {
+  async function checkSession(background: boolean) {
     try {
-      const r = await fetch("/api/auth/me", { cache: "no-store" });
+      const r = await fetch("/api/auth/me", {
+        cache: "no-store",
+        headers: background ? { "X-Aavsar-Background": "1" } : {},
+      });
       if (r.status === 401 || r.status === 403) set(null);
       else if (r.ok) set(await r.json());
       else throw Error();
@@ -872,12 +888,28 @@ function App() {
       fail(true);
     }
   }
+  const refresh = () => checkSession(false);
   useEffect(() => {
     void refresh();
-    const check = () => void refresh();
+    const check = () => void checkSession(true);
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
   }, []);
+  useEffect(() => {
+    if (!owner) return;
+    let active = false;
+    const mark = () => { active = true; };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"];
+    events.forEach(type => window.addEventListener(type, mark, { passive: true }));
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void checkSession(!active);
+      active = false;
+    }, 60000);
+    return () => {
+      events.forEach(type => window.removeEventListener(type, mark));
+      window.clearInterval(timer);
+    };
+  }, [owner?.id]);
   if (failed)
     return (
       <main className="card single">
@@ -912,6 +944,7 @@ function App() {
         <h1>{owner.name}</h1>
         <p>Business operations are paused. Your records are retained.</p>
         <Subscription refresh={refresh} owner={owner as Owner} />
+        <Sessions />
         <button onClick={refresh}>Check access</button>
         <button
           onClick={async () => {

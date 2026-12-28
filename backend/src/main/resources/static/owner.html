@@ -114,6 +114,11 @@ for(const form of document.forms)form.onsubmit=async event=>{
  const response=await fetch(root+mode,{method:'POST',headers:{'X-CSRF-TOKEN':token,
  'Content-Type':urlencoded?'application/x-www-form-urlencoded':'application/json'},
  body:urlencoded?new URLSearchParams(data):JSON.stringify(Object.fromEntries(data))})
+ if(response.status===429){
+   const seconds=Number(response.headers.get('Retry-After'))
+   show(mode,seconds>0?'Too many attempts. Try again in '+seconds+' seconds.':'Too many attempts. Please try again later.')
+   return
+ }
  if(!response.ok){show(mode,mode==='login'?'Sign-in failed. Check your email and password.':mode==='activate'?'Check your password and code. Codes expire after 24 hours and work once.':'Request failed. Check the details and try again.');return}
  if(mode==='send-login-code'){
    const {preview}=await response.json()

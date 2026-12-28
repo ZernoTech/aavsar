@@ -5,6 +5,25 @@ const password = "Example9!";
 const challenge = "e156690e-9548-45e3-9529-8f0448207311";
 const code = "012345";
 
+test("Password and OTP limits show the server wait time", async ({ page }) => {
+  await page.route("**/api/auth/*", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/me")) return route.fulfill({ status: 401 });
+    if (path.endsWith("/csrf")) return route.fulfill({ json: { token: "test" } });
+    return route.fulfill({ status: 429, headers: { "Retry-After": path.endsWith("/login") ? "900" : "35" } });
+  });
+  await page.goto("/");
+  await page.getByLabel("Owner email or staff ID").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("15 minutes");
+  await page.getByRole("button", { name: "Sign in with email OTP" }).click();
+  await page.getByLabel("Owner email").fill(email);
+  await page.getByRole("button", { name: "Send sign-in code" }).click();
+  await expect(page.getByRole("status")).toContainText("35 seconds");
+  await expect(page.getByLabel("Owner email")).toHaveValue(email);
+});
+
 for (const flow of ["login", "register", "reset"] as const) {
   test("Owner email OTP " + flow, async ({ page }) => {
     let authenticated = false;
@@ -14,6 +33,7 @@ for (const flow of ["login", "register", "reset"] as const) {
     await page.route("**/api/**", async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
+      if (path === "/api/auth/sessions") return route.fulfill({ json: { devices: [], history: [] } });
       if (path === "/api/auth/me") {
         return authenticated
           ? route.fulfill({ json: { id: "test", name: "Test Hall", role_code: "OWNER", subscription_status: "Expired" } })

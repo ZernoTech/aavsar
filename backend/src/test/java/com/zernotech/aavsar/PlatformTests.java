@@ -28,6 +28,14 @@ class PlatformTests {
         return response.body();
     }
 
+    @Test void repeatedFailuresAreThrottled() throws Exception {
+        var csrf=Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)\"").matcher(send("/login",null,null,200));
+        assertTrue(csrf.find());
+        String body = "username=test-operator&password=wrong";
+        for (int i = 0; i < 5; i++) send("/login",body,csrf.group(1),302);
+        assertTrue(send("/login",body,csrf.group(1),429).contains("Too many"));
+    }
+
     @Test void approveOnce() throws Exception {
         send("/platform/invitations",null,null,302);
         send("/platform/businesses",null,null,302);

@@ -21,9 +21,11 @@ class WebsiteRegistration {
     private final JdbcTemplate db;
     private final PasswordEncoder passwords;
     private final Environment env;
+    private final AuthenticationLimits limits;
     private final SecureRandom random = new SecureRandom();
 
-    WebsiteRegistration(JdbcTemplate db, PasswordEncoder passwords, Environment env) {
+    WebsiteRegistration(JdbcTemplate db, PasswordEncoder passwords, Environment env, AuthenticationLimits limits) {
+        this.limits = limits;
         this.db = db;
         this.passwords = passwords;
         this.env = env;
@@ -54,6 +56,7 @@ class WebsiteRegistration {
             request.business().chars().anyMatch(Character::isISOControl) || preview != email.endsWith(".test"))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
 
+        limits.send(email, http);
         UUID challenge = UUID.randomUUID();
         String code = String.format(Locale.ROOT,"%06d",random.nextInt(1000000));
         boolean issue = Boolean.TRUE.equals(db.queryForObject(
@@ -77,7 +80,8 @@ class WebsiteRegistration {
     }
 
     @PostMapping("/verify")
-    public ResponseEntity<Void> verify(@Valid @RequestBody Verification request) {
+    public ResponseEntity<Void> verify(@Valid @RequestBody Verification request, HttpServletRequest http) {
+        limits.verify(request.email(), http);
         boolean created = Boolean.TRUE.equals(db.queryForObject("select public.website_verify(?,?,?)",
             Boolean.class, request.email().strip().toLowerCase(Locale.ROOT),
             digest(request.challenge(),request.code()), passwords.encode(request.password())));

@@ -52,14 +52,27 @@ class OwnerSecurity {
     }
 
     @Bean
-    SecurityFilterChain security(HttpSecurity http, Environment env, JdbcTemplate db) throws Exception {
+    SecurityFilterChain security(HttpSecurity http, Environment env, JdbcTemplate db, AuthenticationLimits limits,
+                                 org.springframework.beans.factory.ObjectProvider<WorkspaceSessions> registry) throws Exception {
         if (!env.matchesProfiles("runtime")) {
             return http.authorizeHttpRequests(a -> a.requestMatchers("/api/health").permitAll()
                     .anyRequest().denyAll()).build();
         }
+        var sessions = registry.getObject();
+        http.addFilterBefore(limits.passwordFilter("/api/auth/login", false),
+            org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class);
         http.addFilterBefore((request,response,chain) -> {
             var context = org.springframework.security.core.context.SecurityContextHolder.getContext();
             var auth = context.getAuthentication();
+            if (auth != null && auth.getAuthorities().stream().anyMatch(a ->
+                    "ROLE_OWNER".equals(a.getAuthority()) || "ROLE_STAFF".equals(a.getAuthority()))
+                    && !sessions.valid((jakarta.servlet.http.HttpServletRequest) request, auth)) {
+                var session = ((jakarta.servlet.http.HttpServletRequest) request).getSession(false);
+                if (session != null) session.invalidate();
+                context.setAuthentication(null);
+                ((jakarta.servlet.http.HttpServletResponse) response).setStatus(401);
+                return;
+            }
             if (auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_OWNER".equals(a.getAuthority()))) {
                 var ids = auth.getName().split(":");
                 UUID version = db.queryForObject("select public.owner_version(?,?)", UUID.class,
@@ -81,7 +94,7 @@ class OwnerSecurity {
                 .requestMatchers("/api/auth/activate-staff").permitAll()
                 .requestMatchers("/api/auth/forgot", "/api/auth/reset").permitAll()
                 .requestMatchers("/api/auth/send-login-code", "/api/auth/login-code").anonymous()
-                .requestMatchers("/api/auth/renewal").hasRole("OWNER")
+                .requestMatchers("/api/auth/renewal", "/api/auth/sessions", "/api/auth/sessions/**").hasRole("OWNER")
                 .requestMatchers("/api/auth/me").access((source, ctx) ->
                     source.get().getAuthorities().stream().anyMatch(grant -> grant.getAuthority().equals("ROLE_OWNER"))
                         ? new AuthorizationDecision(true) : subscribed(db,"STAFF").authorize(source,ctx))
@@ -101,10 +114,16 @@ class OwnerSecurity {
                         }
                         if(!recorded) { res.setStatus(401); return; }
                     }
+                    sessions.start(req,auth,"PASSWORD");
+                    limits.passwordAccepted(req);
                     res.setStatus(204);
                 })
-                .failureHandler((req,res,ex) -> res.setStatus(401)).permitAll())
+                .failureHandler((req,res,ex) -> {
+                    sessions.failed(req.getParameter("username"),"PASSWORD_FAILED",req);
+                    res.setStatus(401);
+                }).permitAll())
             .logout(l -> l.logoutUrl("/api/auth/logout")
+                .addLogoutHandler((req,res,auth) -> sessions.logout(req))
                 .logoutSuccessHandler((req,res,auth) -> res.setStatus(204)))
             .exceptionHandling(e -> e.authenticationEntryPoint((req,res,ex) -> res.setStatus(401)))
             .build();

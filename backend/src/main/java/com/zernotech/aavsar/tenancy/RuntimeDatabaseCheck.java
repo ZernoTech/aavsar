@@ -32,24 +32,34 @@ class RuntimeDatabaseCheck implements InitializingBean {
         if (!Boolean.TRUE.equals(restricted)) {
             throw new IllegalStateException("Runtime requires aavsar_runtime with active tenant row security");
         }
-        // Include future business tables automatically. Authentication secrets are
-        // accessed through functions only, never directly by the runtime login.
+        // Credential and OTP state is accessed only through database functions.
+        // Check required relations explicitly so an incomplete migration fails closed.
         var unsafe = jdbc.queryForList("""
+                WITH private_tables(name) AS (VALUES
+                    ('owner_requests'), ('owner_credentials'), ('staff_access'),
+                    ('website_codes'), ('website_send_limits'), ('owner_resets'), ('owner_login_codes')
+                )
+                SELECT p.name
+                FROM private_tables p
+                LEFT JOIN pg_catalog.pg_class c ON c.relname=p.name
+                    AND c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p')
+                WHERE c.oid IS NULL
+                   OR has_any_column_privilege(c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                   OR has_table_privilege(c.oid, 'DELETE,TRUNCATE,TRIGGER')
+                UNION ALL
                 SELECT c.relname::text
                 FROM pg_catalog.pg_class c
                 WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p')
-                  AND CASE WHEN c.relname IN ('owner_requests','owner_credentials','staff_access')
-                      THEN has_any_column_privilege(c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
-                           OR has_table_privilege(c.oid, 'DELETE,TRUNCATE,TRIGGER')
-                      ELSE EXISTS (SELECT FROM pg_catalog.pg_attribute a
-                                   WHERE a.attrelid=c.oid AND a.attname='tenant_id' AND NOT a.attisdropped)
-                           AND (NOT row_security_active(c.oid) OR NOT c.relforcerowsecurity
-                                OR has_table_privilege(c.oid, 'TRUNCATE'))
-                      END
-                ORDER BY c.relname
+                  AND NOT EXISTS (SELECT FROM private_tables p WHERE p.name=c.relname)
+                  AND (c.relname IN ('tenants','app_users') OR EXISTS (
+                      SELECT FROM pg_catalog.pg_attribute a
+                      WHERE a.attrelid=c.oid AND a.attname='tenant_id' AND NOT a.attisdropped))
+                  AND (NOT row_security_active(c.oid) OR NOT c.relforcerowsecurity
+                       OR has_table_privilege(c.oid, 'TRUNCATE'))
+                ORDER BY 1
                 """, String.class);
         if (!unsafe.isEmpty()) {
-            throw new IllegalStateException("Unsafe tenant table protection or credential grants on " + unsafe);
+            throw new IllegalStateException("Missing or insufficiently protected database tables " + unsafe);
         }
         log.info("Verified aavsar_runtime, tenant table protection and credential restrictions");
     }

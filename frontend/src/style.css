@@ -1570,3 +1570,10 @@ dd {
   border-top: 1px solid #dfe7df;
   padding: 12px 0;
 }
+.session-list { margin: 1.5rem 0; border-top: 1px solid #dce6df; }
+.session-list .row { flex-wrap: wrap; align-items: center; }
+.session-list article { padding: 1rem 0; border-top: 1px solid #dce6df; }
+.session-list strong { display: inline-flex; align-items: center; gap: .45rem; }
+.session-list .pill { margin-left: .6rem; }
+.session-list details { margin-top: 1rem; }
+.session-list p { font-size: .875rem; line-height: 1.5; }

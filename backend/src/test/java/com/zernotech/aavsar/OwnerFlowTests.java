@@ -57,10 +57,14 @@ class OwnerFlowTests {
     }
 
     void registerOwner(String email, String password) throws Exception {
+        registerOwner(email, password, false);
+    }
+
+    void registerOwner(String email, String password, boolean repeatDuringCooldown) throws Exception {
         String registration = json.writeValueAsString(Map.of("email", email, "business", "Garden Hall"));
         var response = json.readTree(call("register", registration, 200).body());
         assertTrue(response.get("preview").asBoolean());
-        call("register", registration, 200); // Cooldown must preserve the original code.
+        if (repeatDuringCooldown) call("register", registration, 200);
         String code = readCode(email, "Verify your Aavsar email");
         String proof = json.writeValueAsString(Map.of("email", email, "code", code,
             "challenge", response.get("challenge").asString(), "password", password));
@@ -98,19 +102,59 @@ class OwnerFlowTests {
     }
 
     String api(String method, String suffix, String body, int status) throws Exception {
+        return api(client, method, suffix, body, status);
+    }
+
+    String api(HttpClient browser, String method, String suffix, String body, int status) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api" + suffix));
         if (body != null) {
-            var token = json.readTree(call("csrf", null, 200).body()).get("token").asString();
+            var token = json.readTree(call(browser, "csrf", null, 200).body()).get("token").asString();
             request.header("X-CSRF-TOKEN", token).header("Content-Type", "application/json")
                     .method(method, HttpRequest.BodyPublishers.ofString(body));
         }
-        var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        var response = browser.send(request.build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(status, response.statusCode(), method + suffix);
         return response.body();
     }
 
     JdbcTemplate admin;
     UUID business;
+
+    @Test
+    void independentOwnersKeepSeparateWorkspacesAcrossRequests() throws Exception {
+        String first = UUID.randomUUID() + "@example.test";
+        String second = UUID.randomUUID() + "@example.test";
+        registerOwner(first, "Example9!");
+        registerOwner(second, "Example9!");
+        try (var other = browser()) {
+            String code = requestLogin(first);
+            call("login-code", json.writeValueAsString(Map.of("email", first, "code", code)), 204);
+            call(other, "login", "username=" + second + "&password=Example9!", 204);
+            String firstId = json.readTree(call("me", null, 200).body()).get("id").asString();
+            String secondId = json.readTree(call(other, "me", null, 200).body()).get("id").asString();
+            assertNotEquals(firstId, secondId);
+
+            String north = json.writeValueAsString(Map.of("name", "North", "address", "North Road"));
+            String south = json.writeValueAsString(Map.of("name", "South", "address", "South Road"));
+            String a = json.readTree(venues("POST", "", north, 201)).get("id").asString();
+            String b = json.readTree(api(other, "POST", "/venues", south, 201)).get("id").asString();
+            api(other, "PUT", "/venues/" + a, south, 404);
+            venues("PUT", "/" + b, north, 404);
+            for (int round = 0; round < 3; round++) {
+                var one = json.readTree(venues("GET", "", null, 200)).get("venues");
+                var two = json.readTree(api(other, "GET", "/venues", null, 200)).get("venues");
+                assertEquals(1, one.size());
+                assertEquals(1, two.size());
+                assertEquals(a, one.get(0).get("id").asString());
+                assertEquals(b, two.get(0).get("id").asString());
+                assertEquals("North", one.get(0).get("name").asString());
+                assertEquals("South", two.get(0).get("name").asString());
+            }
+            call("logout", "", 204);
+            call("me", null, 401);
+            assertEquals(secondId, json.readTree(call(other, "me", null, 200).body()).get("id").asString());
+        }
+    }
 
     private String requestLogin(String email) throws Exception {
         String request = json.writeValueAsString(Map.of("email", email));
@@ -122,6 +166,46 @@ class OwnerFlowTests {
 
     private String wrongCode(String code) {
         return code.equals("000000") ? "000001" : "000000";
+    }
+
+    @Test
+    void combinedOtpLimitIncludesUnknownAddressesAndAllPurposes() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        String body = json.writeValueAsString(Map.of("email", email));
+        String signup = json.writeValueAsString(Map.of("email", email, "business", "Test Hall"));
+        for (int i = 0; i < 4; i++) {
+            call("forgot", body, 202);
+            call("send-login-code", body, 202);
+        }
+        var response = call("register", signup, 429);
+        assertTrue(response.headers().firstValueAsLong("Retry-After").orElseThrow() > 0);
+        call("forgot", body, 429);
+    }
+
+    @Test
+    void passwordCooldownSurvivesNewBrowserAndAllowsEmailLogin() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        registerOwner(email, "Example9!", true);
+        String login = "username=" + email + "&password=";
+        for (int i = 0; i < 5; i++) call("login", login + "wrong", 401);
+        try (var other = browser()) {
+            var blocked = call(other, "login", "username=" + email.toUpperCase(java.util.Locale.ROOT)
+                + "&password=Example9!", 429);
+            int seconds = Integer.parseInt(blocked.headers().firstValue("Retry-After").orElseThrow());
+            assertTrue(seconds > 0 && seconds <= 900);
+            call(other, "me", null, 401);
+        }
+        String code = requestLogin(email);
+        call("login-code", json.writeValueAsString(Map.of("email", email, "code", code)), 204);
+        assertEquals(email, json.readTree(call("me", null, 200).body()).get("email").asString());
+    }
+
+    @Test
+    void staffPasswordFailuresAreLimitedIndependently() throws Exception {
+        String staff = "username=S-0123456789ab&password=wrong";
+        for (int i = 0; i < 5; i++) call("login", staff, 401);
+        call("login", staff, 429);
+        call("login", "username=S-0123456789ac&password=wrong", 401);
     }
 
     @Test
@@ -179,6 +263,53 @@ class OwnerFlowTests {
     }
 
     @Test
+    void ownerCanReviewAndEndOnlyTheirOwnSessions() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        String foreign = UUID.randomUUID() + "@example.test";
+        registerOwner(email, "Example9!");
+        registerOwner(foreign, "Example9!");
+        String login = "username=" + email + "&password=Example9!";
+        call("sessions", null, 401);
+        call("login", login + "wrong", 401);
+        call("login", login, 204);
+        try (var other = browser(); var outsider = browser()) {
+            call(outsider, "login", "username=" + foreign + "&password=Example9!", 204);
+            var codeRequest = json.writeValueAsString(Map.of("email",email));
+            call(other, "send-login-code", codeRequest, 202);
+            String code = readCode(email, "Your Aavsar sign-in code");
+            call(other, "login-code", json.writeValueAsString(Map.of("email",email,"code",wrongCode(code))), 401);
+            call(other, "login-code", json.writeValueAsString(Map.of("email",email,"code",code)), 204);
+            var record = json.readTree(call("sessions",null,200).body());
+            var devices = record.get("devices");
+            assertEquals(2,devices.size());
+            assertTrue(devices.get(0).get("current").asBoolean());
+            assertEquals("EMAIL_OTP",devices.get(1).get("method").asString());
+            assertEquals("OTP_FAILED",record.get("history").get(1).get("event").asString());
+            assertEquals("PASSWORD_FAILED",record.get("history").get(3).get("event").asString());
+            var separate = json.readTree(call(outsider,"sessions",null,200).body());
+            assertEquals(1,separate.get("devices").size());
+            assertEquals(1,separate.get("history").size());
+            String path = "/auth/sessions/" + devices.get(1).get("id").asString();
+            api(outsider,"DELETE",path,"{}",404);
+            api("DELETE","/auth/sessions/" + devices.get(0).get("id").asString(),"{}",404);
+            call(other,"me",null,200);
+            api("DELETE",path,"{}",204);
+            call(other,"me",null,401);
+            call(other,"login",login,204);
+            api("DELETE","/auth/sessions/others","{}",204);
+            call(other,"me",null,401);
+            call(outsider,"me",null,200);
+            var after = json.readTree(call("sessions",null,200).body());
+            assertEquals(1,after.get("devices").size());
+            assertEquals("REMOTE_SIGN_OUT",after.get("history").get(0).get("event").asString());
+            call("logout","",204);
+            call("login",login,204);
+            assertEquals("SIGNED_OUT",json.readTree(call("sessions",null,200).body())
+                    .get("history").get(1).get("event").asString());
+        }
+    }
+
+    @Test
     void resetRejectsReplayAndRevokesSessionsAndPendingCodes() throws Exception {
         String email = UUID.randomUUID() + "@example.test";
         registerOwner(email, "Example9!");
@@ -204,6 +335,9 @@ class OwnerFlowTests {
             call("login-code", json.writeValueAsString(Map.of("email", email, "code", pending)), 401);
             call("login", login + "Example9!", 401);
             call("login", login + "Changed8!", 204);
+            var access = json.readTree(call("sessions",null,200).body());
+            assertEquals(1,access.get("devices").size());
+            assertTrue(access.get("history").toString().contains("PASSWORD_RESET"));
         }
     }
 
@@ -553,6 +687,7 @@ class OwnerFlowTests {
         admin.update("update tenants set subscription_hold=null where id=?",business);
         var employee=json.readTree(call("me",null,200).body());
         assertEquals("STAFF",employee.get("role_code").asString());
+        call("sessions",null,403);
         assertEquals(1,employee.get("tasks").size());
         assertEquals(task,employee.get("tasks").get(0).get("id").asString());
         api("GET","/bookings",null,403);

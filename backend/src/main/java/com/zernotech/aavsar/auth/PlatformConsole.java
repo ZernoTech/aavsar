@@ -53,11 +53,18 @@ class PlatformConsole {
     }
 
     @Bean
-    SecurityFilterChain platformSecurity(HttpSecurity http) throws Exception {
+    SecurityFilterChain platformSecurity(HttpSecurity http, AuthenticationLimits limits) throws Exception {
+        http.addFilterBefore(limits.passwordFilter("/login", true),
+            org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class);
+        var success = new org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler("/platform.html");
+        success.setAlwaysUseDefaultTargetUrl(true);
         return http.authorizeHttpRequests(a -> a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                 .requestMatchers("/", "/platform.html","/platform/**")
                     .hasRole("PLATFORM").anyRequest().denyAll())
-                .formLogin(f -> f.defaultSuccessUrl("/platform.html",true).permitAll())
+            .formLogin(f -> f.successHandler((req,res,auth) -> {
+                limits.passwordAccepted(req);
+                success.onAuthenticationSuccess(req,res,auth);
+            }).permitAll())
                 .logout(l -> l.logoutSuccessUrl("/login?logout").permitAll()).build();
     }
 
