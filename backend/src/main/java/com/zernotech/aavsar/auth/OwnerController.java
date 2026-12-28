@@ -25,7 +25,8 @@ class OwnerController {
         this.passwords = passwords;
     }
 
-    record Activation(@NotNull UUID code, @NotBlank @Size(min=15, max=128) String password) {}
+    record Activation(@NotNull UUID code, @OwnerPassword String password) {}
+    record StaffActivation(@NotNull UUID code, @NotBlank @Size(min=15, max=128) String password) {}
 
     @GetMapping("/csrf")
     Map<String,String> csrf(CsrfToken token) {
@@ -42,7 +43,7 @@ class OwnerController {
 
     @PostMapping("/activate-staff")
     @ResponseStatus(HttpStatus.CREATED)
-    Map<String,String> activateStaff(@Valid @RequestBody Activation request) {
+    Map<String,String> activateStaff(@Valid @RequestBody StaffActivation request) {
         String handle=db.queryForObject("select public.activate_staff(?,?)",String.class,
                 request.code().toString(),passwords.encode(request.password()));
         if (handle==null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);

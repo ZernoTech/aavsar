@@ -16,6 +16,10 @@ nav button[aria-pressed=true]{background:#edf4ee;border-color:#145447}
 label{display:block;font-size:14px;font-weight:600;margin:18px 0}input{margin-top:6px;font-weight:400}
 h2{font:30px Georgia}#notice{font-size:14px}#details{overflow-wrap:anywhere}
 @media(max-width:680px){main{display:block;margin:0 auto}header{border-radius:18px 18px 0 0}section{border-radius:0 0 18px 18px}h1{margin-top:20px}}
+.password-entry{position:relative;margin:18px 0}
+.password-entry label{margin:0}
+.password-entry input{padding-right:48px}
+.password-entry button{position:absolute;right:2px;bottom:2px;width:44px;height:42px;background:white;color:#145447;border:0}
 </style>
 <main>
 <header><b>Aavsar</b><h1>Your venue,<br>your workspace.</h1>
@@ -30,23 +34,50 @@ h2{font:30px Georgia}#notice{font-size:14px}#details{overflow-wrap:anywhere}
 <form id="verify" method="post" hidden><h2>Verify your email</h2>
 <input type="hidden" name="email"><input type="hidden" name="challenge">
 <label>6-digit email code<input name="code" pattern="[0-9]{6}" inputmode="numeric" required autocomplete="one-time-code"></label>
-<label>Create password · 15–128 characters<input name="password" type="password" minlength="15" maxlength="128" required autocomplete="new-password"></label>
+<label>Create password · 8–16 characters including an uppercase letter, a number and a special character<input name="password" type="password" minlength="8" maxlength="16" pattern="(?=.*\p{Lu})(?=.*[0-9])(?=.*[\p{P}\p{S}]).+" required autocomplete="new-password"></label>
 <button>Start my 30-day trial</button>
 <button type="button" id="resend">Resend code</button></form>
 <form id="activate" method="post" hidden><h2>Activate account</h2>
 <label>One-time code<input name="code" required autocomplete="one-time-code"></label>
-<label>Create password · 15–128 characters<input type="password" name="password" minlength="15" maxlength="128" required autocomplete="new-password"></label>
+<label>Create password · 8–16 characters including an uppercase letter, a number and a special character<input type="password" name="password" minlength="8" maxlength="16" pattern="(?=.*\p{Lu})(?=.*[0-9])(?=.*[\p{P}\p{S}]).+" required autocomplete="new-password"></label>
 <button>Start my 30-day trial</button></form>
 <form id="login" method="post" hidden><h2>Welcome back</h2>
 <label>Email<input required type="email" name="username" autocomplete="username"></label>
 <label>Password<input type="password" name="password" required autocomplete="current-password"></label>
-<button>Sign in</button></form>
+<button>Sign in</button><button type="button" data-tab="forgot">Forgot password?</button></form>
+<form id="forgot" method="post" hidden><h2>Forgot password?</h2>
+<label>Owner email<input type="email" name="email" maxlength="254" required autocomplete="email"></label>
+<button>Send reset code</button></form>
+<form id="reset" method="post" hidden><h2>Reset owner password</h2>
+<input type="hidden" name="email"><input type="hidden" name="challenge">
+<label>6-digit email code<input name="code" pattern="[0-9]{6}" inputmode="numeric" required autocomplete="one-time-code"></label>
+<label>New password · 8–16 characters including an uppercase letter, a number and a special character<input type="password" name="password" minlength="8" maxlength="16" pattern="(?=.*\p{Lu})(?=.*[0-9])(?=.*[\p{P}\p{S}]).+" required autocomplete="new-password"></label>
+<label>Confirm new password<input type="password" name="confirm" minlength="8" maxlength="16" pattern="(?=.*\p{Lu})(?=.*[0-9])(?=.*[\p{P}\p{S}]).+" required autocomplete="new-password"></label>
+<button>Reset password</button><button type="button" id="retryReset">Resend code</button></form>
 <form id="logout" method="post" hidden><h2 id="business"></h2><p id="details"></p><button>Sign out</button></form>
 <p id="notice" role="status"></p>
 </section></main>
 <script>
 const root='/api/auth/', el=id=>document.getElementById(id)
+for(const input of document.querySelectorAll('input[type=password]')){
+ const wrap=document.createElement('div'),label=input.parentElement,button=document.createElement('button')
+ wrap.className='password-entry'
+ label.before(wrap)
+ wrap.append(label,button)
+ button.type='button'
+ button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M3 3L21 21"/></svg>'
+ function reveal(visible){
+   input.type=visible?'text':'password'
+   button.title=(visible?'Hide ':'Show ')+(input.name==='confirm'?'password confirmation':'password')
+   button.setAttribute('aria-label',button.title)
+   button.firstChild.lastChild.style.display=visible?'':'none'
+ }
+ button.onclick=()=>reveal(input.type==='password')
+ input.form.addEventListener('reset',()=>reveal(false))
+ reveal(false)
+}
 el('resend').onclick=()=>el('register').requestSubmit()
+el('retryReset').onclick=()=>el('forgot').requestSubmit()
 function show(mode,message=''){
  document.querySelector('nav').hidden=mode==='logout'
  for(const button of document.querySelectorAll('[data-tab]'))button.setAttribute('aria-pressed',button.dataset.tab===mode)
@@ -65,16 +96,28 @@ async function account(){
 }
 for(const form of document.forms)form.onsubmit=async event=>{
  event.preventDefault()
- const submit=form.querySelector('button'), mode=form.id
+ const submit=form.querySelector('button:not([type="button"])'), mode=form.id
  submit.disabled=true
  try{
  const {token}=await (await fetch(root+'csrf')).json()
  const data=new FormData(form)
+ if(mode==='reset' && data.get('password')!==data.get('confirm')){show(mode,'Passwords must match.');return}
  const urlencoded=mode==='login'||mode==='logout'
  const response=await fetch(root+mode,{method:'POST',headers:{'X-CSRF-TOKEN':token,
  'Content-Type':urlencoded?'application/x-www-form-urlencoded':'application/json'},
  body:urlencoded?new URLSearchParams(data):JSON.stringify(Object.fromEntries(data))})
  if(!response.ok){show(mode,mode==='login'?'Sign-in failed. Check your email and password.':mode==='activate'?'Check your password and code. Codes expire after 24 hours and work once.':'Request failed. Check the details and try again.');return}
+ if(mode==='forgot'){
+   const {challenge,preview}=await response.json()
+   const fields=el('reset').elements
+   fields.email.value=data.get('email')
+   fields.challenge.value=challenge
+   fields.code.value=''
+   el('retryReset').disabled=true
+   setTimeout(()=>el('retryReset').disabled=false,60000)
+   show('reset','If this is an owner account, check '+(preview?'MailPreview':'your inbox and spam folder')+'. Enter the newest code here within five minutes.')
+   return
+ }
  if(mode==='register'){
    const {challenge,preview}=await response.json()
    const fields=el('verify').elements
@@ -87,6 +130,7 @@ for(const form of document.forms)form.onsubmit=async event=>{
    return
  }
  form.reset()
+ if(mode==='reset')show('login','Password changed. Sign in again on each device.')
  if(mode==='verify')show('login','Your 30-day trial has started. Sign in to continue.')
  if(mode==='activate')show('login','Account activated. Sign in to see your trial dates.')
  if(mode==='login'&&!await account())show('login','Unable to load your account.')

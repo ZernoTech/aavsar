@@ -97,7 +97,8 @@ class OwnerInvitations {
             Your one-time code is
             %s
 
-            Set a password of at least 15 characters and start your 30-day trial.
+            Use 8–16 characters with at least one uppercase letter, one number and one special character.
+            Start your 30-day trial after choosing your password.
             This code expires in 24 hours. Keep it private. Only the newest code works.
             If you did not expect this invitation, ignore this message.
 

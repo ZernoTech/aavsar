@@ -1,6 +1,7 @@
 import { Security } from "./security";
 import { Expenses } from "./expenses";
-import { ReceiptText, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, ReceiptText, ShieldCheck } from "lucide-react";
+import type { InputHTMLAttributes } from "react";
 import { Calendar } from "./calendar";
 import { Bookings } from "./bookings";
 import { Inventory } from "./inventoryPanel";
@@ -90,6 +91,23 @@ async function post(path: string, data: FormData) {
   });
 }
 
+function PasswordField({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+  const [visible, setVisible] = useState(false);
+  const action = (visible ? "Hide " : "Show ") + (props.name === "confirm" ? "password confirmation" : "password");
+  const Icon = visible ? EyeOff : Eye;
+  return (
+    <div className="password-field">
+      <label htmlFor={props.name}>{label}</label>
+      <div className="password-entry">
+        <input {...props} id={props.name} type={visible ? "text" : "password"} />
+        <button type="button" aria-label={action} title={action} onClick={() => setVisible(!visible)}>
+          <Icon size={20} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function SignIn({ refresh }: { refresh: () => Promise<void> }) {
   const [mode, setMode] = useState("login");
   const [message, notice] = useState("");
@@ -101,14 +119,16 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
     const timer = window.setTimeout(() => setSeconds(seconds - 1), 1000);
     return () => window.clearTimeout(timer);
   }, [seconds]);
+  const recovery = mode === "forgot" || mode === "reset";
+  const newOwnerPassword = ["verify", "activate", "reset"].includes(mode);
   async function requestCode(email: string, business: string) {
     wait(true);
     notice("");
     try {
       const data = new FormData();
       data.set("email", email);
-      data.set("business", business);
-      const response = await post("register", data);
+      if (!recovery) data.set("business", business);
+      const response = await post(recovery ? "forgot" : "register", data);
       if (!response.ok)
         return notice(response.status === 400
           ? "Check the name and email. Local preview requires a .test address."
@@ -116,6 +136,10 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
       const { challenge, preview } = await response.json();
       setSignup({ email, business, challenge });
       setSeconds(60);
+      if (recovery)
+        return switchTo("reset", preview
+          ? "For a registered test owner, check the local MailPreview folder."
+          : "If this email belongs to an owner, check your inbox and spam folder. Enter the newest code in this window.");
       switchTo("verify", preview
         ? "Check the local MailPreview folder for the newest code."
         : "Check your inbox and spam folder. If you already have an account, sign in. For a pending invitation, use Activate with code.");
@@ -133,13 +157,23 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
     notice("");
     try {
       const data = new FormData(event.currentTarget);
+      if (mode === "forgot") return await requestCode(String(data.get("email")).trim(), "");
+      if (mode === "reset" && data.get("password") !== data.get("confirm"))
+        return notice("The passwords don’t match. Enter the same password twice.");
       if (mode === "register")
         return await requestCode(String(data.get("email")).trim(), String(data.get("business")).trim());
-      if (mode === "verify") {
+      if (mode === "verify" || mode === "reset") {
         data.set("challenge", signup.challenge);
         data.set("email", signup.email);
       }
       const result = await post(mode, data);
+      if (mode === "reset") {
+        if (!result.ok)
+          return notice("Check your latest code. Request a new one after five attempts or five minutes.");
+        setSignup({ email: "", business: "", challenge: "" });
+        setSeconds(0);
+        return switchTo("login", "Password changed. Sign in with your new password on each device.");
+      }
       if (mode === "verify") {
         if (!result.ok)
           return notice("Check the latest code and password. After five attempts or five minutes, request a new code.");
@@ -207,6 +241,8 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                 ? "Activate staff account"
                 : mode === "activate"
                   ? "Activate account"
+                  : mode === "forgot" ? "Forgot password?"
+                  : mode === "reset" ? "Reset owner password"
                   : mode === "verify" ? "Verify your email" : "Register your venue"}
           </h2>
           <form key={mode} onSubmit={submit}>
@@ -216,9 +252,10 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                 <input name="business" required maxLength={150} />
               </label>
             )}
-            {mode === "verify" ? (
+            {mode === "forgot" && <p>Enter your registered owner email to receive a six-digit code.</p>}
+            {mode === "verify" || mode === "reset" ? (
               <>
-                <p>{signup.business} · {signup.email}</p>
+                <p>{signup.business && signup.business + " · "}{signup.email}</p>
                 <label>
                   6-digit email code · valid for 5 minutes
                   <input key={signup.challenge} name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoComplete="one-time-code" />
@@ -245,22 +282,27 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                 <input name="code" required autoComplete="one-time-code" />
               </label>
             )}
-            {mode !== "register" && (
-              <label>
-                {mode === "login"
+            {mode !== "register" && mode !== "forgot" && (
+              <>
+                <PasswordField
+                  label={mode === "login"
                   ? "Password"
-                  : "Create password (15–128 characters)"}
-                <input
-                  type="password"
+                  : newOwnerPassword ? "New password" : "Create password (15–128 characters)"}
                   name="password"
                   required
                   autoComplete={
                     mode === "login" ? "current-password" : "new-password"
                   }
-                  minLength={mode === "login" ? 1 : 15}
-                  maxLength={128}
+                  minLength={mode === "login" ? 1 : newOwnerPassword ? 8 : 15}
+                  maxLength={newOwnerPassword ? 16 : 128}
+                  pattern={newOwnerPassword ? "(?=.*\\p{Lu})(?=.*[0-9])(?=.*[\\p{P}\\p{S}]).+" : undefined}
+                  title={newOwnerPassword ? "Include an uppercase letter, a number and a special character." : undefined}
                 />
-              </label>
+                {newOwnerPassword && <span>Use 8–16 characters with at least one uppercase letter, one number and one special character such as @ or !.</span>}
+              </>
+            )}
+            {mode === "reset" && (
+              <PasswordField label="Confirm new password" name="confirm" autoComplete="new-password" required minLength={8} maxLength={16} />
             )}
             {message && <p role="status">{message}</p>}
             <button className="primary" disabled={busy}>
@@ -268,6 +310,8 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                 ? "Please wait…"
                 : mode === "login"
                   ? "Sign in"
+                  : mode === "forgot" ? "Send reset code"
+                  : mode === "reset" ? "Reset password"
                   : mode === "register"
                     ? "Send verification code"
                     : mode === "activate-staff"
@@ -276,6 +320,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
               <ArrowRight />
             </button>
           </form>
+          {mode === "login" && <button type="button" disabled={busy} onClick={() => switchTo("forgot")}>Forgot password?</button>}
           <div className="switch">
             {Object.entries({
               login: "Sign in",

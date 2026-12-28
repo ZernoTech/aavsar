@@ -31,10 +31,10 @@ class OwnerSecurity {
                     User.withUsername(row.getString("staff_id")+":"+row.getString("tenant_id")+":"+row.getString("generation"))
                         .password(row.getString("encoded")).roles("STAFF").build(), email.strip())
                     .stream().findFirst().orElseThrow(() -> new UsernameNotFoundException("Unknown staff"));
-            return db.query("select * from public.owner_login(?)", (row, i) ->
+            return db.query("select *, public.owner_version(account_id,business_id) as version from public.owner_login(?)", (row, i) ->
                     User.withUsername(row.getObject("account_id", UUID.class) + ":" +
                             row.getObject("business_id", UUID.class))
-                        .password(row.getString("encoded")).roles("OWNER").build(), email)
+                        .password(row.getString("encoded")).authorities("ROLE_OWNER","VERSION_"+row.getString("version")).build(), email)
                     .stream().findFirst().orElseThrow(() -> new UsernameNotFoundException("Unknown owner"));
         };
     }
@@ -57,11 +57,29 @@ class OwnerSecurity {
             return http.authorizeHttpRequests(a -> a.requestMatchers("/api/health").permitAll()
                     .anyRequest().denyAll()).build();
         }
+        http.addFilterBefore((request,response,chain) -> {
+            var context = org.springframework.security.core.context.SecurityContextHolder.getContext();
+            var auth = context.getAuthentication();
+            if (auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_OWNER".equals(a.getAuthority()))) {
+                var ids = auth.getName().split(":");
+                UUID version = db.queryForObject("select public.owner_version(?,?)", UUID.class,
+                    UUID.fromString(ids[0]), UUID.fromString(ids[1]));
+                if (version == null || auth.getAuthorities().stream().noneMatch(a -> ("VERSION_"+version).equals(a.getAuthority()))) {
+                    var session = ((jakarta.servlet.http.HttpServletRequest) request).getSession(false);
+                    if (session != null) session.invalidate();
+                    context.setAuthentication(null);
+                    ((jakarta.servlet.http.HttpServletResponse) response).setStatus(401);
+                    return;
+                }
+            }
+            chain.doFilter(request,response);
+        }, org.springframework.security.web.access.intercept.AuthorizationFilter.class);
         return http.authorizeHttpRequests(a -> a
                 .requestMatchers("/api/calendar/**", "/api/quotes/**", "/api/payments/**", "/api/bookings/**").access(subscribed(db,"OWNER"))
                 .requestMatchers("/api/health", "/owner.html", "/api/auth/csrf",
                         "/api/auth/register", "/api/auth/verify", "/api/auth/activate", "/error").permitAll()
                 .requestMatchers("/api/auth/activate-staff").permitAll()
+                .requestMatchers("/api/auth/forgot", "/api/auth/reset").permitAll()
                 .requestMatchers("/api/auth/renewal").hasRole("OWNER")
                 .requestMatchers("/api/auth/me").access((source, ctx) ->
                     source.get().getAuthorities().stream().anyMatch(grant -> grant.getAuthority().equals("ROLE_OWNER"))

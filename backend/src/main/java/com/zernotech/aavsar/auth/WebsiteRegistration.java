@@ -33,9 +33,9 @@ class WebsiteRegistration {
                   @NotBlank @Size(max=150) String business) {}
     record Verification(@NotBlank @Email @Size(max=254) String email, @NotNull UUID challenge,
                         @NotBlank @Pattern(regexp="[0-9]{6}") String code,
-                        @NotBlank @Size(min=15,max=128) String password) {}
+                        @OwnerPassword String password) {}
 
-    private byte[] digest(UUID challenge, String code) {
+    static byte[] digest(UUID challenge, String code) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(
                 (challenge + ":" + code).getBytes(java.nio.charset.StandardCharsets.UTF_8));

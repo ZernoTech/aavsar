@@ -299,6 +299,18 @@ dl .row {
   margin: 1rem auto;
 }
 .single h2,
+.password-field { margin: 21px 0 10px; }
+.password-field label { margin: 0 0 7px; }
+.password-entry { position: relative; }
+.password-entry input { margin: 0; padding-right: 48px; }
+.password-entry button {
+  position: absolute;
+  inset: 2px 2px 2px auto;
+  width: 44px;
+  border-radius: 7px;
+  color: var(--forest);
+}
+.password-entry button:hover { background: #edf4ee; }
 .signin h2 {
   margin: 15px 0;
   font-size: 32px;
