@@ -26,7 +26,13 @@ h2{font:30px Georgia}#notice{font-size:14px}#details{overflow-wrap:anywhere}
 <form id="register" method="post"><h2>Register your venue</h2>
 <label>Business name<input required name="business" maxlength="150" autocomplete="organization"></label>
 <label>Owner email<input required type="email" name="email" maxlength="254" autocomplete="email"></label>
-<button>Request activation</button></form>
+<button>Send verification code</button></form>
+<form id="verify" method="post" hidden><h2>Verify your email</h2>
+<input type="hidden" name="email"><input type="hidden" name="challenge">
+<label>6-digit email code<input name="code" pattern="[0-9]{6}" inputmode="numeric" required autocomplete="one-time-code"></label>
+<label>Create password · 15–128 characters<input name="password" type="password" minlength="15" maxlength="128" required autocomplete="new-password"></label>
+<button>Start my 30-day trial</button>
+<button type="button" id="resend">Resend code</button></form>
 <form id="activate" method="post" hidden><h2>Activate account</h2>
 <label>One-time code<input name="code" required autocomplete="one-time-code"></label>
 <label>Create password · 15–128 characters<input type="password" name="password" minlength="15" maxlength="128" required autocomplete="new-password"></label>
@@ -40,6 +46,7 @@ h2{font:30px Georgia}#notice{font-size:14px}#details{overflow-wrap:anywhere}
 </section></main>
 <script>
 const root='/api/auth/', el=id=>document.getElementById(id)
+el('resend').onclick=()=>el('register').requestSubmit()
 function show(mode,message=''){
  document.querySelector('nav').hidden=mode==='logout'
  for(const button of document.querySelectorAll('[data-tab]'))button.setAttribute('aria-pressed',button.dataset.tab===mode)
@@ -68,8 +75,19 @@ for(const form of document.forms)form.onsubmit=async event=>{
  'Content-Type':urlencoded?'application/x-www-form-urlencoded':'application/json'},
  body:urlencoded?new URLSearchParams(data):JSON.stringify(Object.fromEntries(data))})
  if(!response.ok){show(mode,mode==='login'?'Sign-in failed. Check your email and password.':mode==='activate'?'Check your password and code. Codes expire after 24 hours and work once.':'Request failed. Check the details and try again.');return}
+ if(mode==='register'){
+   const {challenge,preview}=await response.json()
+   const fields=el('verify').elements
+   fields.email.value=data.get('email')
+   fields.challenge.value=challenge
+   fields.code.value=''
+   el('resend').disabled=true
+   setTimeout(()=>el('resend').disabled=false,60000)
+   show('verify',(preview?'Check MailPreview.':'Check your inbox and spam folder.')+' Codes expire in 5 minutes. Existing owners can sign in or use their invitation.')
+   return
+ }
  form.reset()
- if(mode==='register')show('activate','Ask your administrator for a code after they verify your email. This local version does not send email.')
+ if(mode==='verify')show('login','Your 30-day trial has started. Sign in to continue.')
  if(mode==='activate')show('login','Account activated. Sign in to see your trial dates.')
  if(mode==='login'&&!await account())show('login','Unable to load your account.')
  if(mode==='logout')show('login','Signed out.')

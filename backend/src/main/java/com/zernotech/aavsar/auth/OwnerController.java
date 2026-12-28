@@ -25,20 +25,11 @@ class OwnerController {
         this.passwords = passwords;
     }
 
-    record Registration(@NotBlank @Email @Size(max=254) String email,
-                        @NotBlank @Size(max=150) String business) {}
     record Activation(@NotNull UUID code, @NotBlank @Size(min=15, max=128) String password) {}
 
     @GetMapping("/csrf")
     Map<String,String> csrf(CsrfToken token) {
         return Map.of("token", token.getToken());
-    }
-
-    @PostMapping("/register")
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    void register(@Valid @RequestBody Registration request) {
-        db.queryForObject("select public.request_owner(?, ?)", Object.class,
-                request.email().strip(), request.business().strip());
     }
 
     @PostMapping("/activate")

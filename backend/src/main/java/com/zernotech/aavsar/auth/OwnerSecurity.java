@@ -60,7 +60,7 @@ class OwnerSecurity {
         return http.authorizeHttpRequests(a -> a
                 .requestMatchers("/api/calendar/**", "/api/quotes/**", "/api/payments/**", "/api/bookings/**").access(subscribed(db,"OWNER"))
                 .requestMatchers("/api/health", "/owner.html", "/api/auth/csrf",
-                        "/api/auth/register", "/api/auth/activate", "/error").permitAll()
+                        "/api/auth/register", "/api/auth/verify", "/api/auth/activate", "/error").permitAll()
                 .requestMatchers("/api/auth/activate-staff").permitAll()
                 .requestMatchers("/api/auth/renewal").hasRole("OWNER")
                 .requestMatchers("/api/auth/me").access((source, ctx) ->

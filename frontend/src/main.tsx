@@ -94,6 +94,35 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
   const [mode, setMode] = useState("login");
   const [message, notice] = useState("");
   const [busy, wait] = useState(false);
+  const [signup, setSignup] = useState({ email: "", business: "", challenge: "" });
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!seconds) return;
+    const timer = window.setTimeout(() => setSeconds(seconds - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [seconds]);
+  async function requestCode(email: string, business: string) {
+    wait(true);
+    notice("");
+    try {
+      const data = new FormData();
+      data.set("email", email);
+      data.set("business", business);
+      const response = await post("register", data);
+      if (!response.ok)
+        return notice(response.status === 400
+          ? "Check the name and email. Local preview requires a .test address."
+          : "Email delivery is unavailable. Please try again later.");
+      const { challenge, preview } = await response.json();
+      setSignup({ email, business, challenge });
+      setSeconds(60);
+      switchTo("verify", preview
+        ? "Check the local MailPreview folder for the newest code."
+        : "Check your inbox and spam folder. If you already have an account, sign in. For a pending invitation, use Activate with code.");
+    } catch {
+      notice("Unable to request a code. Check your connection.");
+    } finally { wait(false); }
+  }
   function switchTo(next: string, text = "") {
     setMode(next);
     notice(text);
@@ -103,7 +132,24 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
     wait(true);
     notice("");
     try {
-      const result = await post(mode, new FormData(event.currentTarget));
+      const data = new FormData(event.currentTarget);
+      if (mode === "register")
+        return await requestCode(String(data.get("email")).trim(), String(data.get("business")).trim());
+      if (mode === "verify") {
+        data.set("challenge", signup.challenge);
+        data.set("email", signup.email);
+      }
+      const result = await post(mode, data);
+      if (mode === "verify") {
+        if (!result.ok)
+          return notice("Check the latest code and password. After five attempts or five minutes, request a new code.");
+        switchTo("login", "Your trial has started. Sign in to continue.");
+        const login = new FormData();
+        login.set("username", signup.email);
+        login.set("password", String(data.get("password")));
+        if ((await post("login", login)).ok) await refresh();
+        return;
+      }
       if (!result.ok)
         return notice(
           result.status >= 500
@@ -123,11 +169,6 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
         );
       }
       if (mode === "login") await refresh();
-      if (mode === "register")
-        switchTo(
-          "activate",
-          "After approval, check your inbox and spam folder for a one-time code. Contact ZERNO if it doesn’t arrive.",
-        );
       if (mode === "activate")
         switchTo(
           "login",
@@ -166,7 +207,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                 ? "Activate staff account"
                 : mode === "activate"
                   ? "Activate account"
-                  : "Register your venue"}
+                  : mode === "verify" ? "Verify your email" : "Register your venue"}
           </h2>
           <form key={mode} onSubmit={submit}>
             {mode === "register" && (
@@ -175,7 +216,19 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                 <input name="business" required maxLength={150} />
               </label>
             )}
-            {!mode.startsWith("activate") ? (
+            {mode === "verify" ? (
+              <>
+                <p>{signup.business} · {signup.email}</p>
+                <label>
+                  6-digit email code · valid for 5 minutes
+                  <input key={signup.challenge} name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoComplete="one-time-code" />
+                </label>
+                <button type="button" disabled={busy || seconds > 0}
+                  onClick={() => requestCode(signup.email, signup.business)}>
+                  {seconds ? "Resend in " + seconds + "s" : "Resend code"}
+                </button>
+              </>
+            ) : !mode.startsWith("activate") ? (
               <label>
                 {mode === "login" ? "Owner email or staff ID" : "Owner email"}
                 <input
@@ -216,7 +269,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                 : mode === "login"
                   ? "Sign in"
                   : mode === "register"
-                    ? "Request activation"
+                    ? "Send verification code"
                     : mode === "activate-staff"
                       ? "Activate staff account"
                       : "Start 30-day trial"}

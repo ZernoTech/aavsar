@@ -60,6 +60,7 @@ GRANT SELECT, INSERT(venue_id,name,capacity), UPDATE(name,capacity,active) ON pu
 GRANT SELECT ON public.tenants, public.app_users, public.tenant_memberships,
     public.roles, public.permissions, public.role_permissions TO aavsar_runtime;
 GRANT EXECUTE ON FUNCTION public.aavsar_user_id(), public.aavsar_tenant_id() TO aavsar_runtime;
+GRANT EXECUTE ON FUNCTION public.website_issue(text,text,bytea,text), public.website_verify(text,bytea,text) TO aavsar_runtime;
 GRANT EXECUTE ON FUNCTION public.request_owner(text,text), public.activate_owner(text,text),
     public.owner_login(text) TO aavsar_runtime;
 

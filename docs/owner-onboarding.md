@@ -1,11 +1,19 @@
 # Owner onboarding for local development
 
+## Website sign-up
+
+Apply V32, then restart the owner service with backend/scripts/start-runtime.ps1. Enter the aavsar_runtime database password and choose Gmail (G) or local preview (P). Each service has its own mail configuration. For deployment, supply the SMTP settings to both services independently.
+
+On port 5173 choose Register, enter a business and unused email, then choose Send verification code. Keep that window open. Use the newest six-digit code within five minutes, choose a password and start the trial. The owner app signs in automatically. The separate invitation path uses Activate with code.
+
+Each code allows five attempts. Resending after 60 seconds replaces it. Requests are limited to five per mailbox and 30 per client address in an hour. Gmail dot and plus variants share eligibility. An existing account or outstanding invitation can prevent a new code. Before deployment, configure trusted proxy handling for client addresses. The trial begins only after successful verification.
+
 ## Owner invitations from ZERNO
 
 Run backend/scripts/migrate-local.ps1 once for V31 with the existing database administrator login. Restart the platform service with Start ZERNO.cmd. The owner app and platform use the same database.
 
 1. Sign into http://127.0.0.1:8083/platform.html and expand **Owner invitations**.
-2. For a new invitation enter a verified business name and owner address. For a self-registration from http://127.0.0.1:5173 use **Refresh**, check the details under **Awaiting activation** and use that row. Verify the business independently before approval.
+2. For a new invitation enter a verified business name and owner address. Older pending registrations remain under **Awaiting activation**. New website sign-ups use email verification directly.
 3. The Windows launcher defaults to local preview. Use a unique address such as owner@demo.test and **Create preview**. Open %LOCALAPPDATA%\ZERNO\Aavsar\MailPreview in File Explorer. The newest text file contains a private code for the local test account. Delete the file after testing. Preview creates a usable local invitation and never contacts a mail server.
 4. In a separate browser session open the owner app, choose **Activate with code**, paste the newest code and set a 15–128 character password. Start the trial and sign in. Refresh the platform to verify the request disappears and the trial appears. A resend after 60 seconds replaces the code. Codes expire after 24 hours.
 

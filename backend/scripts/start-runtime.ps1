@@ -9,6 +9,7 @@ New-Item -ItemType Directory -Force target | Out-Null
 $env:SPRING_DEVTOOLS_RESTART_ENABLED = 'false'
 $secret = Read-Host 'Enter your existing aavsar_runtime database password' -AsSecureString
 try {
+    & "$PSScriptRoot/mail-settings.ps1"
     $env:DB_PASSWORD = [Net.NetworkCredential]::new('aavsar_runtime', $secret).Password
     $psql = Join-Path $env:ProgramFiles 'PostgreSQL\16\bin\psql.exe'
     if (Test-Path $psql) {
@@ -23,6 +24,6 @@ try {
     }
     .\mvnw.cmd -o spring-boot:run 2>&1 | Tee-Object -FilePath target/owner-runtime.log
 } finally {
-    Remove-Item Env:DB_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:DB_PASSWORD,Env:ZERNO_MAIL_PASSWORD,Env:ZERNO_MAIL_USER,Env:ZERNO_MAIL_FROM,Env:ZERNO_MAIL_HOST,Env:ZERNO_MAIL_PORT,Env:ZERNO_MAIL_OWNER_URL,Env:ZERNO_MAIL_MODE -ErrorAction SilentlyContinue
     $secret.Dispose()
 }
