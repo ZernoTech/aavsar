@@ -4,7 +4,7 @@
 
 Aavsar helps a venue team handle an event from the first enquiry through payment, equipment return and closeout. Customers can continue to negotiate and pay offline. Owners use the management dashboard. Employees sign in to a smaller workspace that reflects their permissions.
 
-**Scope of this edition.** This guide covers the local workspace through Flyway V30. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
+**Scope of this edition.** This guide covers the local workspace through Flyway V31. V21 introduces separate read-only booking and quotation permissions. A checkout of V20 will lack the two employee viewing permissions described below. Check the migration files in your checkout before following version-specific steps.
 
 | What you want to do | Start here |
 |---|---|
@@ -125,7 +125,7 @@ To stop development servers, press Ctrl+C in each server terminal. Leave Postgre
 
 1. Open **Register** in the local app or [owner activation page](http://127.0.0.1:8082/owner.html). Submit the business and owner details.
 2. The local administrator verifies the email independently and runs `.\backend\scripts\issue-code.ps1`. Enter the administrator password and verified owner email. Leave the business name blank to approve an existing signup. Providing a name starts an administrator invitation and replaces any pending request for that address.
-3. Verify the business shown. Share only the one-time code privately. Local email delivery is unavailable. Codes expire after 24 hours and a replacement invalidates the previous code.
+3. Verify the business shown. Share only the one-time code privately. For dashboard approval, local previews and authenticated SMTP see [owner invitations](docs/owner-onboarding.md). Codes expire after 24 hours and a replacement invalidates the previous code.
 4. The owner selects **Activate**, enters the code and sets a unique password of 15–128 characters. Activation starts the 30-day trial. Sign in and check **Account** for the business identity and expiry. Billing and paid-plan enforcement remain separate work.
 5. Open **Venues & spaces**. Save the venue name and address, then add each hall, lawn, room or other rentable space. Record capacity and facilities. Availability and physical inventory are tracked separately.
 6. Open **Pricing & slots** for each active space. Add local start and end times, currency and base rent. An earlier end time indicates an overnight slot. Equal times are invalid. Add packages with the full rental price and inclusions. A package total replaces the base rate for that selection.
@@ -254,7 +254,7 @@ Saving a breakdown records costs only. It does not pay vendors or change custome
 This local operator console has a separate login, database role, port and session. Keep it on loopback. Production deployment needs named operator accounts, MFA, an isolated host, secret management and an audited access policy.
 
 1. For the first local installation run `./backend/scripts/migrate-local.ps1 -SetupPlatform` in PowerShell. Enter the postgres migration password and then create the aavsar_platform database password twice. Check for COMMIT. Only run this provisioning switch once per local cluster.
-2. Run `./backend/scripts/start-platform.ps1` in a separate terminal. Enter the platform database password. Leave the window open. Each start prints a new local browser password. Keep it private.
+2. On Windows double-click `Start ZERNO.cmd`. Choose a unique local browser password of 8+ characters on first launch. Windows DPAPI protects it under the current user in %LOCALAPPDATA%\ZERNO\Aavsar\platform-login.dpapi. Enter the separate platform database password at server startup and leave the window open. To rotate the browser password, stop the platform server and run `./backend/scripts/start-platform.ps1 -ChangePassword`.
 3. Visit [ZERNO](http://127.0.0.1:8083/) and sign in as **zerno** using the browser password from the terminal. Filter by **Pending renewal** and check the business ID and request date. Only subscription information is shown.
 4. Approve only after independent verification. Check the last included day in India. An invoice or ticket reference is optional. The term must extend existing access. Confirmation immediately activates the business and clears the pending request. A duplicate approval cannot repeat the change. Check **Approval history** and refresh the owner's Account page. This records no customer receipts or platform revenue.
 5. Sign out. The console uses a single local operator identity. History records that identity, time, reference and term. Do not use real payment details in references.
@@ -364,6 +364,7 @@ Flyway versions cover database changes. Frontend work and the pitch deck are tra
 | V28 | Owner selection for pending manual renewals and stale approval protection |
 | V29 | Unique approval numbers, owner history and active staff and space limits |
 | V30 | Business initials, IST approval date and business-specific serial numbers |
+| V31 | Super Admin owner invitations, email previews and resend cooldown |
 
 A customer can have many enquiries. Each enquiry can have multiple quote revisions and at most one accepted quote. Payments link to the agreed quotation. Bookings link to enquiries, reserved spaces, stage history, tasks and stock allocations. Staff access links a worker to the business and their effective role. Preserve tenant keys across joins, reports and exports.
 

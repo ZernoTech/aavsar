@@ -11,7 +11,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties={"ZERNO_MAIL_MODE=preview","LOCALAPPDATA=target/test-preview/${random.uuid}"})
 @EnabledIfEnvironmentVariable(named="AAVSAR_PLATFORM_FIXTURES", matches="true")
 class PlatformTests {
     @Value("${local.server.port}") int port;
@@ -28,11 +29,23 @@ class PlatformTests {
     }
 
     @Test void approveOnce() throws Exception {
+        send("/platform/invitations",null,null,302);
         send("/platform/businesses",null,null,302);
         var csrf=Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)").matcher(send("/login",null,null,200));
         assertTrue(csrf.find());
         send("/login","username=zerno&password="+URLEncoder.encode(System.getenv("ZERNO_SECRET"),"UTF-8"),csrf.group(1),302);
         var token=json.readTree(send("/platform/session",null,null,200)).get("token").asString();
+        String invites="/platform/invitations";
+        String invite="{\"email\":\"demo@example.test\",\"business\":\"Demo Hall\",\"existing\":false,\"mode\":\"preview\"}";
+        send(invites,invite.replace("preview","smtp"),token,409);
+        send(invites,invite,"bad",403);
+        send(invites,invite.replace(".test",".com"),token,400);
+        send(invites,invite,token,204);
+        send(invites,invite,token,409);
+        send(invites,invite.replace("false","true"),token,409);
+        String pending=send(invites,null,null,200);
+        assertTrue(pending.contains("Demo Hall") && pending.contains("preview"));
+        assertFalse(pending.contains("code_digest"));
         assertTrue(send("/platform.html",null,null,200).contains("Approve renewal"));
         send("/api/bookings",null,null,403);
         String plan="{\"name\":\"Venue\",\"months\":1,\"inr\":999}";

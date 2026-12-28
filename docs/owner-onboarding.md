@@ -1,6 +1,21 @@
 # Owner onboarding for local development
 
-## First sign-up
+## Owner invitations from ZERNO
+
+Run backend/scripts/migrate-local.ps1 once for V31 with the existing database administrator login. Restart the platform service with Start ZERNO.cmd. The owner app and platform use the same database.
+
+1. Sign into http://127.0.0.1:8083/platform.html and expand **Owner invitations**.
+2. For a new invitation enter a verified business name and owner address. For a self-registration from http://127.0.0.1:5173 use **Refresh**, check the details under **Awaiting activation** and use that row. Verify the business independently before approval.
+3. The Windows launcher defaults to local preview. Use a unique address such as owner@demo.test and **Create preview**. Open %LOCALAPPDATA%\ZERNO\Aavsar\MailPreview in File Explorer. The newest text file contains a private code for the local test account. Delete the file after testing. Preview creates a usable local invitation and never contacts a mail server.
+4. In a separate browser session open the owner app, choose **Activate with code**, paste the newest code and set a 15–128 character password. Start the trial and sign in. Refresh the platform to verify the request disappears and the trial appears. A resend after 60 seconds replaces the code. Codes expire after 24 hours.
+
+### Live mail
+
+Configure only the platform process through a secret store or private environment. Set ZERNO_MAIL_MODE=smtp, ZERNO_MAIL_HOST, ZERNO_MAIL_PORT (default 587, authenticated STARTTLS required), ZERNO_MAIL_USER, ZERNO_MAIL_PASSWORD, ZERNO_MAIL_FROM (verified sender address) and ZERNO_MAIL_OWNER_URL (the customer's HTTPS sign-in URL). Restart the platform. Without a mode the Java service disables mail. Never use preview on a hosted deployment.
+
+Use **Send invitation** or **Approve and email** only with a verified recipient. SMTP acceptance cannot guarantee inbox delivery. A send error rolls back the request change. After a timeout or database commit failure, refresh and check pending status before resending. An email accepted before a failed commit may contain an invalid code. No background retries or bounce tracking are configured.
+
+## Manual fallback
 
 1. In a PowerShell terminal at the project root, run .\backend\scripts\start-runtime.ps1 and enter the existing aavsar_runtime password. Skip this if port 8082 is already running with V25.
 2. Open http://127.0.0.1:8082/owner.html and use Register. Use the same host for the entire session.
@@ -17,9 +32,9 @@ Flyway V3 expects a privileged migration account able to provision rows under fo
 
 ## Verification
 
-Use an isolated PostgreSQL 16 database. Apply V1–V30 as administrator before running scripts/create-runtime.sql on a fresh cluster. For fixture tests set DB_URL to that disposable aavsar_db, supply PGUSER and PGPASSWORD for its test administrator, seed the two sample businesses from src/test/sql/tenant_isolation.sql before the SET LOCAL ROLE statement, and commit those fixtures only in the disposable database. Set DB_PASSWORD for the restricted login, SPRING_PROFILES_ACTIVE=runtime and AAVSAR_TEST_FIXTURES=true before running mvnw.cmd test from backend. Never enable fixtures against a shared database.
+Use an isolated PostgreSQL 16 database. Apply V1–V31 as administrator before running scripts/create-runtime.sql on a fresh cluster. For fixture tests set DB_URL to that disposable aavsar_db, supply PGUSER and PGPASSWORD for its test administrator, seed the two sample businesses from src/test/sql/tenant_isolation.sql before the SET LOCAL ROLE statement, and commit those fixtures only in the disposable database. Set DB_PASSWORD for the restricted login, SPRING_PROFILES_ACTIVE=runtime and AAVSAR_TEST_FIXTURES=true before running mvnw.cmd test from backend. Never enable fixtures against a shared database.
 
-Before public launch add verified email delivery, rate limiting, account recovery, an authenticated admin console, HTTPS and subscription enforcement. Keep this development instance on loopback.
+Before public launch verify live email delivery, rate limiting, account recovery, admin authentication, HTTPS and subscription enforcement. Keep this development instance on loopback.
 
 ## Local migration to V30
 

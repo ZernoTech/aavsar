@@ -44,7 +44,9 @@ class PlatformConsole {
     @Bean
     InMemoryUserDetailsManager operator(Environment env) {
         String secret = env.getRequiredProperty("ZERNO_SECRET");
-        if (secret.isBlank() || secret.length() < 24) throw new IllegalStateException("Set a strong platform secret");
+        boolean localLogin = "true".equals(env.getProperty("ZERNO_LOCAL_LOGIN"))
+                && "127.0.0.1".equals(env.getProperty("server.address"));
+        if (secret.isBlank() || secret.length() < (localLogin ? 8 : 24)) throw new IllegalStateException("Set a strong platform secret");
         var encoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
         return new InMemoryUserDetailsManager(User.withUsername("zerno")
                 .password("{pbkdf2@SpringSecurity_v5_8}" + encoder.encode(secret)).roles("PLATFORM").build());

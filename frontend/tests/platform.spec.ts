@@ -19,6 +19,14 @@ for (const width of [390, 1366])
               "utf8",
             ),
           });
+        case "/platform/invitations":
+          if (request.method() === "GET")
+            return route.fulfill({json:{mode:"preview", requests:[]}});
+          expect(request.headers()["x-csrf-token"]).toBe("test");
+          expect(request.postDataJSON()).toEqual({
+            email:"owner@example.test",business:"Demo Hall",existing:false,mode:"preview",
+          });
+          return route.fulfill({status:204});
         case "/platform/session":
           return route.fulfill({
             json: {
@@ -74,6 +82,12 @@ for (const width of [390, 1366])
       }
     });
     await page.goto("http://127.0.0.1:8083/platform.html");
+    await page.getByText(/Owner invitations/).click();
+    await page.getByLabel("Business name", {exact:true}).fill("Demo Hall");
+    await page.getByLabel("Owner email").fill("owner@example.test");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByText("Create preview").click();
+    await expect(page.getByText(/Local preview saved/)).toBeVisible();
     await page.getByText("Subscription plans & pricing").click();
     await page.getByLabel("Plan name").fill("Venue");
     await page.getByLabel("Full term price").fill("999");

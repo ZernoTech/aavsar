@@ -155,6 +155,22 @@
         <button id="refresh">Refresh</button>
       </div>
       <div class="counts" id="counts"></div>
+      <article>
+        <details id="onboarding">
+          <summary>Owner invitations <span id="pendingOwners"></span></summary>
+          <h2>Invite a business owner</h2>
+          <p id="mailMode">Checking email settings…</p>
+          <form id="invite">
+            <label>Business name<input name="business" required maxlength="150" placeholder="Example Banquet" /></label>
+            <label>Owner email<input type="email" name="email" required maxlength="254" placeholder="owner@example.test" /></label>
+            <button class="primary" disabled>Invite owner</button>
+          </form>
+          <p><small>Codes expire after 24 hours. The 30-day trial starts on activation. Resending replaces the previous code.</small></p>
+          <p id="delivery" role="status"></p>
+          <h2>Awaiting activation</h2>
+          <div id="applications"></div>
+        </details>
+      </article>
       <article id="plans">
         <details>
           <summary>Subscription plans &amp; pricing</summary>
@@ -265,6 +281,77 @@
     >
     <script>
       const el = (id) => document.getElementById(id);
+      let sending = false;
+      async function invitations() {
+        const form = el("invite");
+        const list = el("applications");
+        form.querySelector("button").disabled = true;
+        list.replaceChildren();
+        try {
+          const response = await fetch("/platform/invitations", {cache:"no-store"});
+          if (!response.ok || response.redirected) throw Error();
+          const {mode, requests} = await response.json();
+          const preview = mode === "preview";
+          const disabled = !preview && mode !== "smtp";
+          el("mailMode").textContent = preview
+            ? "Local preview only. Use an address ending in .test. Open %LOCALAPPDATA%\\ZERNO\\Aavsar\\MailPreview in File Explorer to read the message."
+            : disabled ? "Email delivery is disabled. Configure the platform mail settings." : "Live email delivery. Verify the recipient before sending.";
+          const submit = form.querySelector("button");
+          submit.textContent = preview ? "Create preview" : "Send invitation";
+          submit.disabled = disabled;
+          el("pendingOwners").textContent = " · " + requests.length;
+          if (!requests.length) list.textContent = "No pending invitations.";
+          for (const item of requests) {
+            const card = document.createElement("article");
+            const title = document.createElement("strong");
+            title.textContent = item.business + " · " + item.email;
+            const status = document.createElement("p");
+            status.textContent = item.expires_at
+              ? (item.delivery === "preview" ? "Preview" : item.delivery === "smtp" ? "Accepted by mail server" : "Manual code") +
+                " · " + (Date.parse(item.expires_at) <= Date.now() ? "Expired" : "Expires " + new Date(item.expires_at).toLocaleString())
+              : "Registration awaiting review";
+            const action = document.createElement("button");
+            action.textContent = preview ? "Create preview" : item.expires_at ? "Resend invitation" : "Approve and email";
+            action.disabled = disabled || (preview && !item.email.endsWith(".test"));
+            action.onclick = () => deliverInvite(item.business, item.email, true, mode);
+            card.append(title, status, action);
+            list.append(card);
+          }
+          form.onsubmit = (event) => {
+            event.preventDefault();
+            const fields = new FormData(form);
+            deliverInvite(fields.get("business").trim(), fields.get("email").trim(), false, mode);
+          };
+        } catch {
+          el("mailMode").textContent = "Cannot load invitations. Refresh after checking the platform setup.";
+        }
+      }
+      async function deliverInvite(business, email, existing, mode) {
+        if (sending || !confirm((mode === "preview" ? "Create local preview for " : "Email an activation code to ") +
+          email + " (" + business + ")?" + (existing ? " Any previous code will stop working." : ""))) return;
+        sending = true;
+        const result = el("delivery");
+        result.textContent = "Preparing invitation…";
+        try {
+          const res = await fetch("/platform/invitations", {
+            method:"POST", headers:{"Content-Type":"application/json","X-CSRF-TOKEN":token},
+            body:JSON.stringify({business,email,existing,mode})
+          });
+          if (res.redirected || res.status === 403) return location.replace("/login");
+          if (res.status !== 204) {
+            result.textContent = res.status === 409
+              ? "Check existing accounts and pending invitations. Wait 60 seconds between sends."
+              : res.status === 400 ? "Check the business name and email. Preview requires a .test address."
+              : "Invitation failed. Check mail settings and refresh before retrying.";
+            return;
+          }
+          if (!existing) el("invite").reset();
+          result.textContent = mode === "preview" ? "Local preview saved. No email sent." : "The mail server accepted the invitation for " + email + ".";
+          await invitations();
+        } catch {
+          result.textContent = "Connection interrupted. Refresh before retrying.";
+        } finally { sending = false; }
+      }
       let rows = [],
         token,
         busy = false;
@@ -499,6 +586,7 @@
           if (res.redirected) return location.replace("/login");
           const session = await res.json();
           token = session.token;
+          void invitations();
           catalog(session.plans ?? []);
           const data = await fetch("/platform/businesses", {
             cache: "no-store",

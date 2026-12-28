@@ -126,7 +126,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
       if (mode === "register")
         switchTo(
           "activate",
-          "Ask your administrator for the one-time code. Email delivery is not enabled yet.",
+          "After approval, check your inbox and spam folder for a one-time code. Contact ZERNO if it doesn’t arrive.",
         );
       if (mode === "activate")
         switchTo(
