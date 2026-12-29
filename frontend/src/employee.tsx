@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { roles, type Role } from "./security";
+import { roles, type Role } from "./security/roles";
 export type EmployeeProfile = {
   id: string;
   name: string;

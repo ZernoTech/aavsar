@@ -26,7 +26,7 @@ for (const width of [1366, 390]) {
             spaces: 2,
             staff: 5,
           },
-          space_count: 1,
+          space_count: 2,
           staff_count: 2,
           renewals: [
             {
@@ -36,7 +36,10 @@ for (const width of [1366, 390]) {
             },
           ],
           plans: published
-            ? [{ id: "annual", name: "Venue", months: 12, inr: 9999 }]
+            ? [
+                { id: "annual", name: "Venue", months: 12, inr: 9999 },
+                { id: "small", name: "Small", months: 1, inr: 999, spaces: 1, staff: 1 },
+              ]
             : [],
           renewal_requested_at: requests || width === 390 ? "2027-01-01" : null,
           requested_plan: requests
@@ -65,7 +68,11 @@ for (const width of [1366, 390]) {
         name: width === 390 ? "Attach plan to request" : "Request renewal",
       }),
     ).toBeDisabled();
+    await page.getByLabel("Renewal plan").selectOption("small");
+    await expect(page.getByText(/archive at least 2 first/)).toBeVisible();
+    await expect(page.getByText(/deactivate at least 2 first/)).toBeVisible();
     await page.getByLabel("Renewal plan").selectOption("annual");
+    await expect(page.getByText(/existing (spaces|staff) stay active/)).toHaveCount(0);
     await page
       .getByRole("button", {
         name: width === 390 ? "Attach plan to request" : "Request renewal",

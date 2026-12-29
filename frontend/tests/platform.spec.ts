@@ -1,5 +1,22 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+
+// Serve the actual Spring static resources without contacting a live admin server.
+async function openDashboard(page: Page) {
+  const root = "../backend/src/main/resources/static";
+  const origin = "http://127.0.0.1:8083";
+  await page.route(origin + "/platform.html", route =>
+    route.fulfill({ contentType: "text/html", body: readFileSync(root + "/platform.html") }));
+  await page.route(origin + "/platform/ui/*", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (!/^\/platform\/ui\/[a-z]+\.(js|css)$/.test(path)) return route.abort();
+    return route.fulfill({
+      contentType: path.endsWith(".css") ? "text/css" : "text/javascript",
+      body: readFileSync(root + path),
+    });
+  });
+  await page.goto(origin + "/platform.html");
+}
 
 for (const width of [390, 1366])
   test("Platform renewal " + width, async ({ page }) => {
@@ -10,14 +27,6 @@ for (const width of [390, 1366])
     await page.route("http://127.0.0.1:8083/**", async (route) => {
       const request = route.request();
       switch (new URL(request.url()).pathname) {
-        case "/platform.html":
-          return route.fulfill({
-            contentType: "text/html",
-            body: readFileSync(
-              "../backend/src/main/resources/static/platform.html",
-              "utf8",
-            ),
-          });
         case "/platform/invitations":
           if (request.method() === "GET")
             return route.fulfill({json:{mode:"preview", requests:[]}});
@@ -80,7 +89,7 @@ for (const width of [390, 1366])
           return route.abort();
       }
     });
-    await page.goto("http://127.0.0.1:8083/platform.html");
+    await openDashboard(page);
     await page.getByText(/Owner invitations/).click();
     await page.getByLabel("Business name", {exact:true}).fill("Demo Hall");
     await page.getByLabel("Owner email").fill("owner@example.test");
@@ -111,3 +120,42 @@ for (const width of [390, 1366])
     await page.getByText("Approval history").click();
     await expect(page.getByText(/RH-01122026-0001/)).toBeVisible();
   });
+
+test("Plan renewal keeps the proposed date and targets only the selected business", async ({ page }) => {
+  const requested = "2027-01-01T00:00:00.123456Z";
+  const plan = { name: "Silver", months: 1, inr: 1999, spaces: 2, staff: 3 };
+  const row = { requested, proposed_end: "2028-02-23", requested_plan: plan, history: [] };
+  const submissions: unknown[] = [];
+  await page.route("http://127.0.0.1:8083/**", route => {
+    const request = route.request();
+    switch (new URL(request.url()).pathname) {
+      case "/platform/session":
+        return route.fulfill({ json: { token: "token", plans: [] } });
+      case "/platform/invitations":
+        return route.fulfill({ json: { mode: "disabled", requests: [] } });
+      case "/platform/businesses":
+        return route.fulfill({ json: [
+          { ...row, business: "Rose", id: "a", status: "Suspended" },
+          { ...row, business: "Rose Garden", id: "b", status: "Active" },
+        ] });
+      case "/platform/approve":
+        expect(request.headers()["x-csrf-token"]).toBe("token");
+        submissions.push(request.postDataJSON());
+        return route.fulfill({ status: 409 });
+      default:
+        return route.abort();
+    }
+  });
+  await openDashboard(page);
+  await expect(page.getByRole("heading", { name: "Rose", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve renewal" })).toHaveCount(1);
+  await expect(page.getByLabel("Paid through")).toHaveValue("2028-02-23");
+  await expect(page.getByLabel("Paid through")).not.toBeEditable();
+  await expect(page.getByText(/Requested plan · Silver/)).toContainText("1,999.00 per month");
+  await page.getByLabel("Approval reference").fill("CHECK-2");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Approve renewal" }).click();
+  await expect(page.getByText(/Refresh and check the request/)).toBeVisible();
+  expect(submissions).toEqual([{ id: "b", requested, through: "2028-02-23", reference: "CHECK-2" }]);
+  await expect(page.getByLabel("Approval reference")).toHaveValue("CHECK-2");
+});

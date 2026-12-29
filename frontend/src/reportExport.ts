@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from "fflate";
-import type { Report } from "./reports";
+import type { Report } from "./reports/model";
 
 type Cell = string | number | boolean | null;
 type Sheet = { name: string; rows: Cell[][] };

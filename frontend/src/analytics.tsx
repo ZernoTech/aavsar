@@ -1,71 +1,22 @@
-import { useEffect, useState, type FormEvent } from "react";
-type Trend = {
-  currency: string;
-  month: string;
-  collected: number;
-  previous: number;
-  sales: number;
-  previous_sales: number;
-};
-type Conversion = { source: string; enquiries: number; converted: number };
-type Cost = {
-  id: string;
-  event_name: string;
-  event_date: string;
-  currency: string;
-  spaces: string;
-  packages: string | null;
-  sales: number;
-  direct_cost: number | null;
-  cost_revision: number;
-  itemised?: boolean;
-  contribution: number | null;
-};
-export type AnalyticsData = {
-  trend: Trend[];
-  conversion: Conversion[];
-  costs: Cost[];
-};
-const amount = (n: number) =>
-  n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
-function conversion(rows: Conversion[]) {
-  const n = rows.reduce((a, b) => a + b.enquiries, 0),
-    booked = rows.reduce((a, b) => a + b.converted, 0);
-  return n
-    ? booked +
-        " of " +
-        n +
-        " converted (" +
-        ((booked * 100) / n).toFixed(1) +
-        "%)"
-    : "No new enquiries";
-}
-function delta(n: number, prior: number) {
-  if (!prior) return "No prior-year base";
-  const change = ((n - prior) * 100) / prior;
-  return (change > 0 ? "+" : "") + change.toFixed(1) + "% year over year";
-}
+import { useEffect, useState } from "react";
+import { today } from "./dates";
+import { readJson } from "./api";
+import { amount, conversion, delta, type AnalyticsData } from "./reports/model";
+import { EventContribution } from "./reports/EventContribution";
+
+type Snapshot = Pick<AnalyticsData, "trend" | "conversion"> & { bookings: number };
+
 export function BusinessSummary({ open }: { open: () => void }) {
-  const [data, set] = useState<AnalyticsData & { bookings: number }>();
+  const [data, set] = useState<Snapshot>();
   const [failed, error] = useState(false);
   useEffect(() => {
-    const to = new Intl.DateTimeFormat("sv-SE", {
-      timeZone: "Asia/Kolkata",
-    }).format(new Date());
+    const to = today();
     const controller = new AbortController();
-    fetch(
-      "/api/bookings/reports?from=" +
-        to.slice(0, 7) +
-        "-01&to=" +
-        to +
-        "&summary=true",
-      { cache: "no-store", signal: controller.signal },
-    )
-      .then(async (r) => {
-        if (!r.ok) throw Error();
-        const body = await r.json();
+    const params = new URLSearchParams({ from: to.slice(0, 7) + "-01", to, summary: "true" });
+    readJson<Snapshot>("/api/bookings/reports?" + params, controller.signal)
+      .then((body) => {
         if (!body.trend || !body.conversion) throw Error();
-        set(body);
+        if (!controller.signal.aborted) set(body);
       })
       .catch(() => {
         if (!controller.signal.aborted) error(true);
@@ -106,18 +57,7 @@ export function BusinessSummary({ open }: { open: () => void }) {
     </section>
   );
 }
-function rankings(costs: Cost[], key: "spaces" | "packages") {
-  const groups = new Map<string, number>();
-  for (const row of costs) {
-    const label = row[key];
-    if (!label || row.contribution === null) continue;
-    groups.set(
-      label,
-      (groups.get(label) ?? 0) + Math.round(row.contribution * 100),
-    );
-  }
-  return [...groups].sort((a, b) => b[1] - a[1]);
-}
+
 export function Analytics({
   data,
   reload,
@@ -126,43 +66,7 @@ export function Analytics({
   reload: () => void;
 }) {
   const [sales, mode] = useState(false);
-  const [busy, wait] = useState(false);
-  const [message, say] = useState("");
   const { trend = [], costs = [], conversion: leads = [] } = data;
-  async function save(e: FormEvent<HTMLFormElement>, row: Cost) {
-    e.preventDefault();
-    const value = new FormData(e.currentTarget).get("cost");
-    if (
-      !window.confirm(
-        "Save " +
-          row.currency +
-          " " +
-          value +
-          " as total direct cost for " +
-          row.event_name +
-          "?",
-      )
-    )
-      return;
-    wait(true);
-    try {
-      const { token } = await (await fetch("/api/auth/csrf")).json();
-      const res = await fetch("/api/bookings/" + row.id + "/cost", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": token },
-        body: JSON.stringify({
-          amount: Number(value),
-          revision: row.cost_revision,
-        }),
-      });
-      if (!res.ok) throw Error();
-      reload();
-    } catch {
-      say("Could not verify the cost. Run the report again before retrying.");
-    } finally {
-      wait(false);
-    }
-  }
   return (
     <>
       <h2>Monthly trends</h2>
@@ -243,83 +147,7 @@ export function Analytics({
           <span>{conversion([l])}</span>
         </div>
       ))}
-      <h2>Event contribution</h2>
-      <p>
-        Enter total direct costs for closed events starting in this period.
-        Contribution is agreed value less direct cost, before overhead. Missing
-        costs are excluded from rankings. Combined spaces or packages share a
-        single result.
-      </p>
-      {!costs.length && (
-        <p>No closed events with an agreed quote started in this period.</p>
-      )}
-      <div role="status">{message}</div>
-      {[...new Set(costs.map((t) => t.currency))].map((currency) => {
-        const rows = costs.filter((c) => c.currency === currency);
-        return (
-          <article key={currency} className="card">
-            <h3>
-              {currency} · {rows.filter((r) => r.direct_cost !== null).length}{" "}
-              of {rows.length} events costed
-            </h3>
-            {(["spaces", "packages"] as const).map((key) => {
-              const ranked = rankings(rows, key);
-              return (
-                <section key={key}>
-                  <strong>
-                    {key === "spaces"
-                      ? "Space contribution"
-                      : "Package contribution"}
-                  </strong>
-                  {!ranked.length && <p>No costed {key} to rank.</p>}
-                  {ranked.map(([name, cents]) => (
-                    <div className="reportLine" key={name}>
-                      <span>{name}</span>
-                      <strong>{amount(cents / 100)}</strong>
-                    </div>
-                  ))}
-                </section>
-              );
-            })}
-            {rows.map((row) => (
-              <div className="costRow" key={row.id}>
-                <strong>
-                  {row.event_name} · {row.event_date} · #{row.id.slice(0, 8)}
-                </strong>
-                <p>
-                  {row.spaces} · Sales {amount(row.sales)} · Cost{" "}
-                  {row.direct_cost === null
-                    ? "unknown"
-                    : amount(row.direct_cost)}{" "}
-                  · Contribution{" "}
-                  {row.contribution === null
-                    ? "pending"
-                    : amount(row.contribution)}
-                </p>
-                {row.itemised ? (
-                  <p>Itemised cost · Edit under Expenses</p>
-                ) : (
-                  <form className="tools" onSubmit={(e) => save(e, row)}>
-                    <label>
-                      Direct cost ({currency})
-                      <input
-                        required
-                        type="number"
-                        name="cost"
-                        min="0"
-                        max="99999999999999.99"
-                        step="0.01"
-                        defaultValue={row.direct_cost ?? ""}
-                      />
-                    </label>
-                    <button disabled={busy}>Save cost</button>
-                  </form>
-                )}
-              </div>
-            ))}
-          </article>
-        );
-      })}
+      <EventContribution costs={costs} reload={reload} />
     </>
   );
 }

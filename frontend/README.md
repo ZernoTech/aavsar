@@ -11,6 +11,31 @@ Run `npm run build` for type checking and a production bundle. Deploy behind a s
 
 With Microsoft Edge installed, use `npm test` for the phone and desktop journeys. Playwright starts an isolated Vite server on port 5174 with no API proxy. The tests mock authentication and business requests. For the full frontend and backend checks, see [Verification](../docs/owner-onboarding.md#verification).
 
+## Frontend structure
+
+- `src/main.tsx` mounts React. `App.tsx` chooses sign-in, employee, paused owner or active owner views. Changing the business ID remounts the owner workspace and clears its local state.
+- `src/auth/` contains the form screens, OTP and password flows, authentication requests and session checks. Focus and idle checks use the background header. Signing out cancels any pending session check.
+- `src/workspace/Dashboard.tsx` keeps each page label and icon together. Its navigation state carries an enquiry ID into Calendar or a booking ID into Bookings. Keep record data inside the relevant page.
+- `src/workspace/Account.tsx` and `Subscription.tsx` display subscription and session controls. The backend enforces access, tenant ownership and plan limits.
+- `src/venues/` contains venue and space forms, filters and labels. The customer editor can retain an archived preference. Calendar only selects active spaces for new reservations.
+- `src/contacts/directory.ts` defines the customers, enquiries and preferred spaces shared by Contacts and Calendar. Form submission keeps each enquiry linked to its customer.
+- `src/calendar/` separates the month grid from availability checks and booking review. Enquiry dates include the final day. Reservations end at an exclusive time. Each booking counts once per day even when several spaces are reserved.
+- `src/bookings/model.ts` describes preparation and closeout requirements. The detail view uses these to explain blocked actions. The server checks each transition again.
+- `src/billing/` keeps drafts separate from saved quotations. Print views use the customer snapshot and the balance recorded on each receipt. An interrupted payment requires a ledger refresh before retrying.
+- `src/inventory/` groups stock movements and deliveries by item. Availability uses the peak simultaneous allocation across the chosen period. An event ending at the next event's start releases capacity at that boundary.
+- `src/staff/` derives task status and overdue counts from the booking stage and IST date. The directory, task board and performance summary share this calculation.
+- `src/expenses/` separates itemised event costs, saved revisions and operating expense entry. Both the operating register and reports use the same profit and loss view.
+- `src/reports/` holds the report model, date range loading, event contribution and operational sections. Print and file exports use the last successfully loaded result for the submitted range.
+- `src/workspace/subscription/` separates renewal choices and downgrade warnings from the approved term and history. The last covered day is calculated in IST from the exclusive term end.
+- `src/security/` shares permission names and flags across role creation, editing and comparison. Archived roles remain available to history. The server enforces business access and role changes.
+- ZERNO serves `platform.html` and `platform/ui/` from `backend/src/main/resources/static/` under the platform login. Package them together. The dashboard uses its own session and CSRF token.
+- `src/api.ts` handles JSON reads and writes for these workflows. It obtains a fresh CSRF token for each write and leaves status-specific messages to the screen.
+
+Run `npm run build` and `npm test` from `frontend`. The browser suite uses a separate Vite server on port 5174 with mocked API responses. Run `npm test -- workspace.spec.ts` for account switching and sign-out checks.
+Run `npm test -- operations.spec.ts` for space limits, archived preferences, multi-day reservations and booking closeout.
+Run `npm test -- records.spec.ts` for historical quotation printing, interrupted payments, back-to-back stock reservations, cancelled tasks and conflicting expense revisions.
+Run `npm test -- administration.spec.ts platform.spec.ts` for report failures, withdrawn plans, custom role conflicts, owner invitations and renewal approval. The platform tests load the actual HTML, CSS and JavaScript files and mock the platform API.
+
 ## Space pricing and packages
 
 1. Open **Venues & spaces** and choose **Pricing & slots** beside an active space.

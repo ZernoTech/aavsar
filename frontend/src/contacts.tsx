@@ -1,39 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Plus, ArrowRight } from "lucide-react";
 import { Quotes } from "./quotes";
-import type { Inventory } from "./venues";
-
-type Customer = { id: string; name: string; phone: string; email: string };
-type Enquiry = {
-  id: string;
-  customer_id: string;
-  event_name: string;
-  start_date: string;
-  end_date: string;
-  status: string;
-  follow_up: string | null;
-  guests: number;
-  source: string;
-  notes: string;
-};
-type Data = {
-  customers: Customer[];
-  enquiries: Enquiry[];
-  spaces: { enquiry_id: string; hall_id: string }[];
-};
-type Editor =
-  | { type: "customers"; item?: Customer }
-  | { type: "enquiries"; customerId: string; item?: Enquiry };
-const statuses = ["New", "Contacted", "Negotiating", "Closed"];
-const sources = ["Walk-in", "Phone", "WhatsApp", "Referral", "Other"];
-const pretty = (date: string) =>
-  new Date(date + "T12:00").toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-const today = () =>
-  new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
+import { spaceLabels, type Inventory } from "./venues/model";
+import { ContactEditor } from "./contacts/ContactEditor";
+import { EnquiryCard } from "./contacts/EnquiryCard";
+import {
+  indexDirectory, readDirectory, saveContact, statuses,
+  type Customer, type Directory, type Editor, type Enquiry,
+} from "./contacts/directory";
+import { today } from "./dates";
 
 export function Contacts({
   starting = false,
@@ -44,7 +19,7 @@ export function Contacts({
   inventory?: Inventory;
   schedule: (id: string) => void;
 }) {
-  const [data, set] = useState<Data>();
+  const [data, set] = useState<Directory>();
   const [quote, setQuote] = useState("");
   const [edit, open] = useState<Editor>();
   const [tab, select] = useState(starting ? "Enquiries" : "Customers");
@@ -53,12 +28,8 @@ export function Contacts({
   const [person, focusPerson] = useState("");
   const [message, say] = useState("");
   const [busy, wait] = useState(false);
-  const [start, begin] = useState("");
-  const [status, stage] = useState("New");
   async function load() {
-    const response = await fetch("/api/contacts", { cache: "no-store" });
-    if (!response.ok) throw Error();
-    set(await response.json());
+    set(await readDirectory());
   }
   useEffect(() => {
     load().catch(() => say("Could not load contacts. Refresh to retry."));
@@ -75,47 +46,16 @@ export function Contacts({
     window.scrollTo(0, 0);
     open(next);
     say("");
-    if (next?.type === "enquiries") {
-      begin(next.item?.start_date ?? "");
-      stage(next.item?.status ?? "New");
-    }
   }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!edit || busy) return;
     const form = new FormData(e.currentTarget);
-    const value = (key: string) => String(form.get(key) ?? "").trim();
-    const body =
-      edit.type === "customers"
-        ? { name: value("name"), email: value("email"), phone: value("phone") }
-        : {
-            customerId: edit.customerId,
-            event: value("event"),
-            start,
-            end: value("end"),
-            guests: Number(value("guests")),
-            source: value("source"),
-            status,
-            followUp: value("followUp") || null,
-            notes: value("notes"),
-            spaces: form.getAll("spaces"),
-          };
     wait(true);
     say("");
     let saved = false;
     try {
-      const token = await (await fetch("/api/auth/csrf")).json();
-      const res = await fetch(
-        "/api/contacts/" + edit.type + (edit.item ? "/" + edit.item.id : ""),
-        {
-          method: edit.item ? "PUT" : "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CSRF-TOKEN": token.token,
-          },
-          body: JSON.stringify(body),
-        },
-      );
+      const res = await saveContact(edit, form);
       if (!res.ok) {
         say(
           res.status === 409
@@ -155,21 +95,12 @@ export function Contacts({
     }
   }
   if (!data) return <p role="status">{message || "Loading contacts…"}</p>;
-  const customer = (id: string) => data.customers.find((c) => c.id === id);
-  const linked = (id?: string) =>
-    data.spaces.filter((s) => s.enquiry_id === id).map((s) => s.hall_id);
-  const room = (id: string) => inventory?.halls.find((h) => h.id === id);
-  const roomName = (id: string) => {
-    const h = room(id);
-    return h
-      ? inventory?.venues.find((v) => v.id === h.venue_id)?.name +
-          " · " +
-          h.name +
-          (h.active ? "" : " (archived)")
-      : "Space unavailable";
-  };
+  const { customer, linked } = indexDirectory(data);
+  const labels = spaceLabels(inventory);
+  const roomName = (id: string) => labels.get(id) ?? "Space unavailable";
+  const currentDay = today();
   const due = (e: Enquiry) =>
-    e.follow_up && e.follow_up <= today() && e.status !== "Closed";
+    e.follow_up && e.follow_up <= currentDay && e.status !== "Closed";
   const matches = (c?: Customer, event = "") =>
     [c?.name, c?.phone, c?.email, event]
       .join(" ")
@@ -183,10 +114,6 @@ export function Contacts({
       (!filter || e.status === filter) &&
       (tab !== "Follow-ups" || (e.follow_up && e.status !== "Closed")),
   );
-  const current = edit?.type === "enquiries" ? edit.item : undefined;
-  const selected = linked(current?.id);
-  const available =
-    inventory?.halls.filter((h) => h.active || selected.includes(h.id)) ?? [];
   if (quote)
     return (
       <Quotes
@@ -206,172 +133,16 @@ export function Contacts({
     <div className="contacts">
       {message && <p role="status">{message}</p>}
       {edit ? (
-        <form className="card single" onSubmit={save}>
-          <small>
-            {edit.type === "customers"
-              ? "CUSTOMER DETAILS"
-              : customer(edit.customerId)?.name}
-          </small>
-          <h2>
-            {edit.item ? "Edit" : "New"}{" "}
-            {edit.type === "customers" ? "customer" : "enquiry"}
-          </h2>
-          {edit.type === "customers" ? (
-            <>
-              <label>
-                Customer name
-                <input
-                  required
-                  name="name"
-                  maxLength={150}
-                  defaultValue={edit.item?.name}
-                />
-              </label>
-              <label>
-                Phone number
-                <input
-                  type="tel"
-                  required
-                  name="phone"
-                  maxLength={30}
-                  minLength={7}
-                  defaultValue={edit.item?.phone}
-                />
-              </label>
-              <label>
-                Email (optional)
-                <input
-                  name="email"
-                  type="email"
-                  maxLength={254}
-                  defaultValue={edit.item?.email}
-                />
-              </label>
-            </>
-          ) : (
-            <>
-              <p>
-                Enquiries record preferences only. Check availability before
-                confirming a booking.
-              </p>
-              <label>
-                Event name
-                <input
-                  required
-                  maxLength={150}
-                  name="event"
-                  autoComplete="off"
-                  placeholder="e.g. Wedding reception"
-                  defaultValue={current?.event_name}
-                />
-              </label>
-              <div className="pair">
-                <label>
-                  Start date
-                  <input
-                    type="date"
-                    required
-                    value={start}
-                    onChange={(e) => begin(e.target.value)}
-                  />
-                </label>
-                <label>
-                  End date
-                  <input
-                    type="date"
-                    required
-                    name="end"
-                    min={start}
-                    defaultValue={current?.end_date}
-                  />
-                </label>
-              </div>
-              <label>
-                Expected guests
-                <input
-                  required
-                  name="guests"
-                  type="number"
-                  min={1}
-                  max={1000000}
-                  defaultValue={current?.guests}
-                />
-              </label>
-              <fieldset className="facilities">
-                <legend>Preferred spaces (optional)</legend>
-                {available.length === 0 && <p>No active spaces to select.</p>}
-                {available.map((h) => (
-                  <label key={h.id}>
-                    <input
-                      type="checkbox"
-                      name="spaces"
-                      value={h.id}
-                      defaultChecked={selected.includes(h.id)}
-                    />
-                    {roomName(h.id)} · {h.capacity} guests
-                  </label>
-                ))}
-              </fieldset>
-              <div className="pair">
-                <label>
-                  Source
-                  <select name="source" defaultValue={current?.source}>
-                    {sources.map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Status
-                  <select
-                    value={status}
-                    onChange={(e) => stage(e.target.value)}
-                  >
-                    {statuses.map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              {status !== "Closed" ? (
-                <label>
-                  Next follow-up
-                  <input
-                    type="date"
-                    name="followUp"
-                    defaultValue={current?.follow_up ?? ""}
-                  />
-                </label>
-              ) : (
-                <p>Closing clears the next follow-up.</p>
-              )}
-              <label>
-                Notes
-                <textarea
-                  name="notes"
-                  rows={3}
-                  maxLength={3000}
-                  defaultValue={current?.notes}
-                />
-              </label>
-            </>
-          )}
-          <div className="row">
-            <button
-              className="primary"
-              disabled={busy || (edit.type === "enquiries" && !inventory)}
-            >
-              {busy
-                ? "Saving…"
-                : edit.type === "customers"
-                  ? "Save customer"
-                  : "Save enquiry"}
-            </button>
-            <button type="button" disabled={busy} onClick={() => show()}>
-              Back to list
-            </button>
-          </div>
-        </form>
+        <ContactEditor
+          edit={edit}
+          customerName={edit.type === "enquiries" ? customer(edit.customerId)?.name : undefined}
+          inventory={inventory}
+          selected={edit.type === "enquiries" && edit.item ? linked(edit.item.id) : []}
+          roomName={roomName}
+          busy={busy}
+          save={save}
+          back={() => show()}
+        />
       ) : (
         <>
           <div className="row">
@@ -505,64 +276,19 @@ export function Contacts({
                 <p>No matching records. Start a new enquiry from Customers.</p>
               )}
               {leads.map((e) => (
-                <section className="record card" key={e.id}>
-                  <div className="row">
-                    <h2>
-                      {customer(e.customer_id)?.name} · {e.event_name}
-                    </h2>
-                    <strong>{e.status}</strong>
-                  </div>
-                  <p>
-                    <a href={"tel:" + customer(e.customer_id)?.phone}>
-                      {customer(e.customer_id)?.phone}
-                    </a>{" "}
-                    · {e.source}
-                  </p>
-                  <p>
-                    {pretty(e.start_date)} – {pretty(e.end_date)} · {e.guests}{" "}
-                    guests
-                  </p>
-                  <p>{linked(e.id).map(roomName).join(", ")}</p>
-                  <p>{e.notes}</p>
-                  {e.follow_up && (
-                    <p>
-                      <strong className={due(e) ? "due" : ""}>
-                        Follow up {pretty(e.follow_up)}
-                      </strong>
-                    </p>
-                  )}
-                  <div className="bookingActions">
-                    {e.status !== "Closed" && e.status !== "Booked" && (
-                      <button
-                        className="primary"
-                        onClick={() => schedule(e.id)}
-                      >
-                        Check availability
-                      </button>
-                    )}
-                    <button
-                      onClick={() => {
-                        setQuote(e.id);
-                        window.scrollTo(0, 0);
-                      }}
-                    >
-                      Quotations
-                    </button>
-                    {e.status !== "Booked" && (
-                      <button
-                        onClick={() =>
-                          show({
-                            type: "enquiries",
-                            customerId: e.customer_id,
-                            item: e,
-                          })
-                        }
-                      >
-                        Edit enquiry
-                      </button>
-                    )}
-                  </div>
-                </section>
+                <EnquiryCard
+                  key={e.id}
+                  enquiry={e}
+                  customer={customer(e.customer_id)}
+                  spaces={linked(e.id).map(roomName)}
+                  overdue={Boolean(due(e))}
+                  schedule={schedule}
+                  quotation={id => {
+                    setQuote(id);
+                    window.scrollTo(0, 0);
+                  }}
+                  edit={() => show({ type: "enquiries", customerId: e.customer_id, item: e })}
+                />
               ))}
             </>
           )}
