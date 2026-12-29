@@ -1,4 +1,4 @@
-# Standalone Windows PowerShell 5.1 regression test. No SMTP, database or OneDrive access.
+# Standalone Windows PowerShell 5.1 regression test. No SMTP, HTTP, database or OneDrive access.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\operations.ps1"
 . "$PSScriptRoot\alerts.ps1"
@@ -6,11 +6,35 @@ $settingsFolder = Join-Path ([IO.Path]::GetTempPath()) ('qa-alerts-' + [guid]::N
 $folder = "$settingsFolder\Backups"
 $fixture = @{ mode='smtp'; sender='operator@example.test'; password='fixture-password' }
 $messages = [Collections.Generic.List[string]]::new()
+$pingUrl = 'https://hc-ping.com/' + [guid]::NewGuid().ToString()
+# Exercise the real HttpClient POST and response checks entirely in memory.
+Add-Type -ReferencedAssemblies 'System.Net.Http' -TypeDefinition @'
+using System;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+public class FixturePing : HttpMessageHandler {
+    public static int Count;
+    public static string Response = "OK";
+    public static string Expected;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage message, CancellationToken token) {
+        Count++;
+        if (message.Method != HttpMethod.Post || message.RequestUri.AbsoluteUri != Expected ||
+            (message.Content != null && message.Content.Headers.ContentLength != 0))
+            throw new InvalidOperationException("Unexpected ping");
+        if (Response == null) throw new HttpRequestException(Expected);
+        return Task.FromResult(new HttpResponseMessage { Content = new StringContent(Response) });
+    }
+}
+'@
+[FixturePing]::Expected = $pingUrl
+function New-BackupPingClient { return [Net.Http.HttpClient]::new([FixturePing]::new()) }
 function Read-AavsarSetting([string]$key) {
     switch ($key) {
         'owner-mail' { return ($fixture | ConvertTo-Json -Compress) }
         'backup-recovery' { return 'fixture-recovery-secret' }
         'backup-onedrive' { return '{}' }
+        'backup-monitor' { return $pingUrl }
         default { throw 'Unexpected setting requested' }
     }
 }
@@ -45,7 +69,12 @@ New-PrivateDirectory $settingsFolder
 try {
     New-PrivateDirectory $folder
     Invoke-FixtureBackup
-    if ($messages.Count) { throw 'Successful backup sent a failure notice' }
+    if ($messages.Count -or [FixturePing]::Count) { throw 'Unexpected alert or unconfigured ping' }
+    foreach ($invalid in "$pingUrl/start","$pingUrl?secret=1",$pingUrl.Replace('https:','http:'),
+        $pingUrl.Replace('hc-ping.com','hc-ping.com.example.org')) {
+        if (Test-BackupPingUrl $invalid) { throw 'Accepted an unexpected URL' }
+    }
+    [IO.File]::WriteAllText("$settingsFolder\backup-monitor.dpapi",'fixture')
     $breakDump = $true
     Assert-BackupFailure 'Synthetic pg_dump failure fixture-password'
     $breakDump = $false
@@ -59,6 +88,7 @@ try {
     if (!(Test-Path $marker) -or $messages.Count -ne 1) { throw 'Missing pending notification' }
     $offline = $false
     $breakRestore = $false
+    if ([FixturePing]::Count) { throw 'A failed database job checked in' }
     Invoke-FixtureBackup
     if ((Test-Path $marker) -or $messages.Count -ne 2) { throw 'Pending notification retry failed' }
 
@@ -71,6 +101,7 @@ try {
     try { Wait-OneDriveSync 'fixture' 0; throw 'Sync timeout ignored' }
     catch { if ($_.Exception.Message -notlike 'OneDrive sync unconfirmed*') { throw } }
     $breakSync = $false
+    if ([FixturePing]::Count -ne 1) { throw 'A failed replication checked in' }
     Invoke-FixtureBackup
     if ($messages.Count -ne 4 -or $messages[2] -notmatch 'OneDrive replication' -or
         $messages[3] -notmatch 'OneDrive replication' -or @(Get-AavsarArchives $folder).Count -ne 5) {
@@ -78,10 +109,21 @@ try {
     }
     Send-BackupAlert Test
     if ($messages.Count -ne 5 -or $messages[4] -notmatch 'TEST - Backup email alerts') { throw 'Test email label missing' }
+    $receipt = "$settingsFolder\backup-monitor.ok"
+    if ([FixturePing]::Count -ne 2 -or !(Test-Path $receipt)) { throw 'Expected two verified backup signals' }
+    [FixturePing]::Response = 'OK (not found)'
+    if (Submit-BackupPing $pingUrl) { throw 'Accepted a rejected ping' }
+    $lastSuccess = (Get-Item $receipt).LastWriteTimeUtc
+    [FixturePing]::Response = $null
+    Assert-BackupFailure 'Backup completed but Healthchecks.io did not confirm the signal. Check the network and monitor settings.'
+    if ([FixturePing]::Count -ne 6 -or $messages.Count -ne 6 -or $messages[5] -notmatch 'monitoring signal failed' -or
+        $messages[5].Contains($pingUrl) -or (Get-Item $receipt).LastWriteTimeUtc -ne $lastSuccess) {
+        throw 'Check retry, classification, redaction or confirmation timestamp failed'
+    }
     $fixture.mode='preview'
     try { Send-BackupAlert Test; throw 'Unexpected delivery in preview mode' }
     catch { if ($_.Exception.Message -notlike 'Configure Gmail*') { throw } }
-    Write-Host 'Alert tests passed. Database, restore, delivery retry, copy, sync, preview and success paths.'
+    Write-Host 'Alert tests passed. Database, restore, delivery retry, copy, sync, preview and independent monitoring.'
 } finally {
     $resolved = (Resolve-Path -LiteralPath $settingsFolder).Path
     if ($resolved -eq $settingsFolder -and (Split-Path $resolved -Leaf) -match '^qa-alerts-[a-f0-9]{32}$' -and

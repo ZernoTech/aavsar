@@ -45,12 +45,33 @@ The existing daily task and menu option **2** use the same monitored backup oper
 | --- | --- |
 | Database backup job failed | Check PostgreSQL, the backup login, tools, available disk space and restore checks. Keep the last known good copy. Run **2** after correcting the problem. |
 | OneDrive replication failed or sync unconfirmed | The local archive passed its restore checks. Check the linked account, quota, network, sync client and file online. Repeat **3** and **7** if the account, folder or passphrase changed. |
+| Backup completed but monitoring signal failed | The backup passed its checks, but the external monitor did not confirm receipt. Check the connection and the online check. Run **2** after correcting the issue. |
 
 Each backup checks the encrypted copy and waits up to five minutes for the [Windows Cloud Files in-sync flag](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/ne-cfapi-cf_placeholder_state). A slow upload or unsupported status provider can trigger an unconfirmed-sync warning. Check the web copy separately and rehearse a download and restore. Disabling replication with **8** skips the OneDrive check.
 
 The job sends only a fixed description, UTC time and troubleshooting steps to the saved sender. It excludes raw errors, file paths, attachments, credentials and tenant data. An empty local marker per failure type records unsent notices for retry on the next backup, including a successful run. The original job failure still reaches Task Scheduler. Scheduled retries can generate another notice if the problem persists.
 
-The job cannot send an alert if it never runs, such as when the PC stays off or the user stays signed out. Monitor missed runs independently before hosting. Verification, recovery and passphrase prompts do not generate failure emails.
+The job cannot send a local alert if it never runs, such as when the PC stays off or the user stays signed out. Verification, recovery and passphrase prompts do not generate failure emails.
+
+## Independent monitoring for missed backups
+
+An optional [Healthchecks.io check](https://healthchecks.io/docs/) sends its own email when a successful backup signal is overdue. It runs outside the backup PC and requires no inbound access. Existing Gmail failure alerts continue independently.
+
+1. In a ZERNO-controlled Healthchecks.io project, create a check named **Aavsar daily backup**. Use one check per installation. Enable the [email integration](https://healthchecks.io/docs/configuring_notifications/) for that check and verify the operator mailbox. Use **Only POST** if available so opening a link does not mark a backup successful.
+2. Under [Cron scheduling](https://healthchecks.io/docs/configuring_checks/), enter `0 20 * * *`. Choose the time zone of the Windows task, **Asia/Kolkata** for India, and set grace to **1 hour**. After activation, a missing 8 PM signal triggers an alert around 9 PM. Update both schedules if the task time or Windows time zone changes.
+3. Copy the **UUID ping URL** beginning with `https://hc-ping.com/`. Treat it as a secret. Anyone holding it could report a false success. Keep it out of Git, screenshots, email and chat. Use a replacement check if the URL is exposed.
+4. In **Aavsar Backup.cmd**, press **B**. Paste the URL at the hidden prompt and press Enter. Type **ENABLE** and press Enter. This stores the URL under the current Windows account using DPAPI and runs a real backup with your existing OneDrive settings. Clear the clipboard after pasting.
+5. Wait for **Healthchecks.io accepted the verified backup signal**. Confirm **Up** online and check **1** locally for the acceptance time. A new check requires its first signal. A saved connection alone does not confirm activation or email delivery.
+
+The daily task and option **2** send an empty [HTTPS POST](https://healthchecks.io/docs/http_api/) after a fresh backup passes its isolated restore and any enabled OneDrive sync checks. The provider sees the check identifier, source IP and time. The request contains no archive, tenant information, credentials for other services or error text. A manual verified backup can satisfy the same monitoring window. Older archives, recovery tests and email tests never check in.
+
+Three unsuccessful delivery attempts fail the task and raise a distinct local monitor alert. A retry runs a fresh backup. No stale success is replayed. An overdue signal can indicate a missed job, failed verification, sync trouble or an unreachable monitor. Check the most recent archive and task result before taking recovery action.
+
+### Rehearse a missed signal
+
+Test outside the normal backup window. After the check shows **Up**, temporarily set its online schedule to **Simple** with a **2 minute** period and **1 minute** grace. Leave Windows backups enabled. Wait without running a backup until Healthchecks.io shows **Down** and the operator receives its email. Restore the daily cron expression, time zone and one-hour grace immediately, even if email fails. Run **2**, confirm **Up**, and recheck the next expected time. If no email arrives, verify the check's email integration and spam folder before relying on it.
+
+To retire monitoring, pause the online check first. Press **D** in the menu and type **DISABLE** to remove the local setting. This leaves the backup task, OneDrive and local Gmail alerts intact.
 
 ## What is covered
 

@@ -1,3 +1,5 @@
+. "$PSScriptRoot\heartbeat.ps1"
+
 # Task Scheduler runs without the web services. Reuse the Windows-protected
 # ZERNO mail profile without prompting or putting credentials in child processes.
 function Get-BackupMailProfile {
@@ -29,7 +31,7 @@ function Submit-BackupMail($mail, [string]$subject, [string]$body) {
     }
 }
 
-function Send-BackupAlert([ValidateSet('Database','OneDrive','Test')] [string]$kind,
+function Send-BackupAlert([ValidateSet('Database','OneDrive','Monitor','Test')] [string]$kind,
                           [datetime]$occurred = [DateTime]::UtcNow) {
     $mail = Get-BackupMailProfile
     if (!$mail) { throw 'Configure Gmail in Aavsar local settings for this Windows account. Preview mode cannot send alerts.' }
@@ -42,6 +44,10 @@ function Send-BackupAlert([ValidateSet('Database','OneDrive','Test')] [string]$k
         'OneDrive' {
             $subject = 'OneDrive replication failed or sync unconfirmed'
             $body = 'The local backup passed its restore checks. Check the OneDrive account, sync status, available storage and latest file online. Open Aavsar Backup.cmd and press 1 for status, then 2 to retry.'
+        }
+        'Monitor' {
+            $subject = 'Backup completed but monitoring signal failed'
+            $body = 'Check connectivity and the private check settings on Healthchecks.io. Open Aavsar Backup.cmd and press 1 for status. Use option 2 for a fresh backup and signal.'
         }
         'Test' {
             $subject = 'TEST - Backup email alerts'
@@ -56,7 +62,7 @@ function Send-BackupAlert([ValidateSet('Database','OneDrive','Test')] [string]$k
 function Show-BackupAlertStatus {
     if (Get-BackupMailProfile) { Write-Host 'Failure alerts use the saved ZERNO Gmail inbox. Press A in the menu to test delivery.' }
     else { Write-Warning 'Failure email unavailable. Check saved Gmail settings.' }
-    foreach ($kind in 'Database','OneDrive') {
+    foreach ($kind in 'Database','OneDrive','Monitor') {
         if (Test-Path -LiteralPath "$settingsFolder\backup-alert-$kind.pending") {
             Write-Warning "$kind alert awaiting email delivery. The next backup will retry."
         }
@@ -65,7 +71,7 @@ function Show-BackupAlertStatus {
 
 function Update-BackupAlerts([string]$failure) {
     # Coalesce unsent alerts by type. Empty marker files contain no error details.
-    foreach ($kind in 'Database','OneDrive') {
+    foreach ($kind in 'Database','OneDrive','Monitor') {
         $path = "$settingsFolder\backup-alert-$kind.pending"
         $when = [DateTime]::UtcNow
         try {
@@ -88,9 +94,15 @@ function Update-BackupAlerts([string]$failure) {
 
 function Invoke-MonitoredBackup([scriptblock]$operation) {
     $failure = $null
-    try { & $operation }
+    $stage = 'Database'
+    try {
+        & $operation
+        # Report only fresh backups that passed restore and any enabled sync checks.
+        $stage = 'Monitor'
+        Send-BackupHeartbeat
+    }
     catch {
-        $failure = if ($_.Exception.Data['AavsarFailure'] -eq 'OneDrive') { 'OneDrive' } else { 'Database' }
+        $failure = if ($_.Exception.Data['AavsarFailure'] -eq 'OneDrive') { 'OneDrive' } else { $stage }
         throw
     } finally {
         # Delivery issues must never mask the original exception or change the task result.

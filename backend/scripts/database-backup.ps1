@@ -1,5 +1,5 @@
 param([ValidateSet('Setup','Backup','Verify','VerifySaved','Recover','Status','Rotate',
-        'RecoverSaved','EnableOneDrive','DisableOneDrive','TestAlert')][string]$Action='Backup',
+        'RecoverSaved','EnableOneDrive','DisableOneDrive','TestAlert','ConnectMonitor','DisconnectMonitor')][string]$Action='Backup',
       [string]$Archive)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\local-settings.ps1"
@@ -47,6 +47,7 @@ if ($Action -eq 'TestAlert') {
 }
 if ($Action -eq 'Status') {
     Show-BackupAlertStatus
+    Show-BackupMonitor
     if (Test-Path -LiteralPath "$settingsFolder\backup-onedrive.dpapi") {
         $configured = Read-AavsarSetting 'backup-onedrive' | ConvertFrom-Json
         try {
@@ -84,6 +85,10 @@ function Initialize-BackupFolder {
     if ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw 'Use a local backup directory without links.'
     }
+}
+if ($Action -in 'ConnectMonitor','DisconnectMonitor') {
+    if (!(Set-BackupMonitor -Disable:($Action -eq 'DisconnectMonitor'))) { exit 0 }
+    $Action = 'Backup'
 }
 if ($Action -eq 'Backup') {
     Invoke-MonitoredBackup {
