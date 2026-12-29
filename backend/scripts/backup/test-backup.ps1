@@ -12,6 +12,11 @@ function Get-OneDriveBinding {
     return @{ Account = 'fixture'; Root = "$Root\fake-sync"; KeyId = Get-BackupHash "$settingsFolder\backup-recovery.dpapi" }
 }
 function Read-Host { return 'ENABLE' }
+function Test-OneDriveInSync([string]$path) {
+    if (!(Test-Path -LiteralPath $path) -or !$path.StartsWith("$Root\fake-sync\")) { throw 'Unexpected sync path' }
+    if (Test-Path "$folder\work-*") { throw 'Plaintext retained while polling for sync' }
+    return $true
+}
 $folder = "$Root\archives"
 New-PrivateDirectory $folder
 $login = [guid]::NewGuid().ToString('N')

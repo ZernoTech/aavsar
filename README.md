@@ -9,3 +9,5 @@ Start with the [product vision and operational MVP](docs/product-vision.md). It 
 Run **Check Aavsar Health.cmd** after startup. See [service checks and monitoring](docs/monitoring.md) for troubleshooting and staging setup.
 
 Run **Configure Aavsar Backup.cmd** once to create and test the first local archive and schedule daily backups. Read the [backup and recovery guide](docs/backup-recovery.md) before setup.
+
+The scheduled backup uses the saved ZERNO Gmail inbox for [backup and OneDrive failure alerts](docs/backup-recovery.md#zerno-failure-alerts). Open **Aavsar Backup.cmd** and press **1** to check status or **A** to send a test notice.

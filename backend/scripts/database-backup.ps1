@@ -1,9 +1,10 @@
 param([ValidateSet('Setup','Backup','Verify','VerifySaved','Recover','Status','Rotate',
-        'RecoverSaved','EnableOneDrive','DisableOneDrive')][string]$Action='Backup',
+        'RecoverSaved','EnableOneDrive','DisableOneDrive','TestAlert')][string]$Action='Backup',
       [string]$Archive)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\local-settings.ps1"
 . "$PSScriptRoot\backup\operations.ps1"
+. "$PSScriptRoot\backup\alerts.ps1"
 $folder = Join-Path $settingsFolder 'Backups'
 $taskName = 'Aavsar - verified daily backup'
 $minimumSecretLength = 20
@@ -39,7 +40,13 @@ function Install-BackupTask {
     Write-Host 'Daily backup scheduled at 8 PM local time for this signed-in Windows account.' -ForegroundColor Green
 }
 
+if ($Action -eq 'TestAlert') {
+    Send-BackupAlert Test
+    Write-Host 'Test email submitted. Check the saved ZERNO Gmail inbox and spam folder.'
+    exit 0
+}
 if ($Action -eq 'Status') {
+    Show-BackupAlertStatus
     if (Test-Path -LiteralPath "$settingsFolder\backup-onedrive.dpapi") {
         $configured = Read-AavsarSetting 'backup-onedrive' | ConvertFrom-Json
         try {
@@ -69,13 +76,25 @@ if ($Action -eq 'Status') {
     exit 0
 }
 
-if (!(Test-Path -LiteralPath $node) -or !(Test-Path -LiteralPath "$tools\pg_restore.exe")) {
-    throw 'Install Node.js 24 and PostgreSQL 16 in their standard Program Files locations.'
+function Initialize-BackupFolder {
+    if (!(Test-Path -LiteralPath $node) -or !(Test-Path -LiteralPath "$tools\pg_restore.exe")) {
+        throw 'Install Node.js 24 and PostgreSQL 16 in their standard Program Files locations.'
+    }
+    if (!(Test-Path -LiteralPath $folder)) { New-PrivateDirectory $folder }
+    if ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Use a local backup directory without links.'
+    }
 }
-if (!(Test-Path -LiteralPath $folder)) { New-PrivateDirectory $folder }
-if ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-    throw 'Use a local backup directory without links.'
+if ($Action -eq 'Backup') {
+    Invoke-MonitoredBackup {
+        Initialize-BackupFolder
+        $login = Read-AavsarSetting 'aavsar_backup'
+        Write-Host 'Creating encrypted archive and testing an isolated restore. Please wait...'
+        Invoke-AavsarArchive -Folder $folder -BackupPassword $login -UseSettings
+    }
+    exit 0
 }
+Initialize-BackupFolder
 if ($Action -in 'EnableOneDrive','DisableOneDrive') {
     Set-BackupOneDrive -Folder $folder -Disable:($Action -eq 'DisableOneDrive')
     exit 0

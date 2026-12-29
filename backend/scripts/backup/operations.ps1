@@ -3,6 +3,7 @@ $tools = Join-Path $env:ProgramFiles 'PostgreSQL\16\bin'
 $node = Join-Path $env:ProgramFiles 'nodejs\node.exe'
 $archivePattern = '^aavsar-\d{8}T\d{9}Z\.avb$'
 . "$PSScriptRoot\recovery-settings.ps1"
+. "$PSScriptRoot\onedrive-sync.ps1"
 
 function New-PrivateDirectory([string]$path) {
     if (Test-Path -LiteralPath $path) { throw 'Expected a new private directory.' }
@@ -101,6 +102,7 @@ function Invoke-AavsarArchive {
     if ($RecoveryPassword -and !$Archive) { throw 'Choose an existing backup to recover.' }
     $folder = (Resolve-Path -LiteralPath $Folder).Path
     $work = Join-Path $folder ('work-' + [guid]::NewGuid().ToString('N'))
+    $syncTarget = $null
     $lock = [IO.File]::Open("$folder\operation.lock",'OpenOrCreate','ReadWrite','None')
     try {
         New-PrivateDirectory $work
@@ -150,8 +152,13 @@ function Invoke-AavsarArchive {
                 if ($Rotate) {
                     Write-Warning 'OneDrive copies paused. Verify with option 3 and enable again with option 7.'
                 } else {
-                    $binding = Read-AavsarSetting 'backup-onedrive' | ConvertFrom-Json
-                    Copy-VerifiedToOneDrive $final $binding $checkedHash
+                    try {
+                        $binding = Read-AavsarSetting 'backup-onedrive' | ConvertFrom-Json
+                        $syncTarget = Copy-VerifiedToOneDrive $final $binding $checkedHash
+                    } catch {
+                        $_.Exception.Data['AavsarFailure'] = 'OneDrive'
+                        throw
+                    }
                 }
             }
         } elseif ($RecoveryPassword) {
@@ -168,6 +175,14 @@ function Invoke-AavsarArchive {
                 !(Test-Path -LiteralPath "$resolved\data\postmaster.pid")) {
                 Remove-Item -LiteralPath $resolved -Recurse -Force
             } else { throw 'Recovery workspace retained. Check the isolated cluster before cleanup.' }
+        }
+    }
+    # Clean up the plaintext recovery workspace and release the lock before polling.
+    if ($syncTarget) {
+        try { Wait-OneDriveSync $syncTarget }
+        catch {
+            $_.Exception.Data['AavsarFailure'] = 'OneDrive'
+            throw
         }
     }
 }

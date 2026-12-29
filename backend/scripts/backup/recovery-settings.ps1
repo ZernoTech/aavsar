@@ -83,6 +83,7 @@ function Copy-VerifiedToOneDrive([string]$archive, $binding, [string]$expectedHa
         throw 'OneDrive file differs. No existing file was overwritten.'
     }
     Write-Host 'Encrypted file verified in the local OneDrive folder. Check OneDrive online to confirm upload.'
+    return $target
 }
 
 function Set-BackupOneDrive([string]$folder,[switch]$Disable) {
@@ -107,7 +108,7 @@ function Set-BackupOneDrive([string]$folder,[switch]$Disable) {
             Write-Host 'Cancelled. No settings changed.'
             return
         }
-        Copy-VerifiedToOneDrive $latest.FullName $binding ($proof.Split(':')[1])
+        $null = Copy-VerifiedToOneDrive $latest.FullName $binding ($proof.Split(':')[1])
         Save-AavsarSetting 'backup-onedrive' ($binding | ConvertTo-Json -Compress)
         Write-Host 'OneDrive copies enabled.' -ForegroundColor Green
     } finally { $lock.Dispose() }

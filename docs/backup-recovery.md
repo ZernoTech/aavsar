@@ -33,6 +33,25 @@ Older backups keep their original passphrases. Keep previous password manager en
 5. Check **1** for configuration status. A change to the linked account, folder or recovery setting pauses copies. Check the destination before repeating **3** and **7**. If copying fails after a local backup succeeds, the verified local archive remains available. Run **2** to retry with a fresh backup after correcting the problem.
 6. Press **8** to stop future copies. Existing cloud files remain until you remove them. Monitor storage and manage retention separately. OneDrive sync can propagate deletions, so keep a separate offline or immutable copy for disaster recovery.
 
+## ZERNO failure alerts
+
+The existing daily task and menu option **2** use the same monitored backup operation. Updating the scripts in place requires no task reinstall or web server restart.
+
+1. Open **Aavsar Backup.cmd** as the Windows user who configured the task. Press **1** to check the mail profile, pending alerts, OneDrive setting and task result. If email is unavailable, use **Configure Aavsar.cmd** to configure the shared Gmail sender. Preview mode cannot deliver alerts.
+2. Press **A** from a fresh menu to send a single test notice to the saved Gmail sender. Look for **[ZERNO Aavsar] TEST - Backup email alerts** in that mailbox. Check spam too. The test performs no database or OneDrive operations.
+3. For a routine end-to-end check, choose **2**. Expect an isolated restore, a verified local archive, and, when replication is enabled, Windows sync confirmation. Check the matching filename in OneDrive online. A successful run sends no new failure notice.
+
+| Email subject after [ZERNO Aavsar] | Response |
+| --- | --- |
+| Database backup job failed | Check PostgreSQL, the backup login, tools, available disk space and restore checks. Keep the last known good copy. Run **2** after correcting the problem. |
+| OneDrive replication failed or sync unconfirmed | The local archive passed its restore checks. Check the linked account, quota, network, sync client and file online. Repeat **3** and **7** if the account, folder or passphrase changed. |
+
+Each backup checks the encrypted copy and waits up to five minutes for the [Windows Cloud Files in-sync flag](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/ne-cfapi-cf_placeholder_state). A slow upload or unsupported status provider can trigger an unconfirmed-sync warning. Check the web copy separately and rehearse a download and restore. Disabling replication with **8** skips the OneDrive check.
+
+The job sends only a fixed description, UTC time and troubleshooting steps to the saved sender. It excludes raw errors, file paths, attachments, credentials and tenant data. An empty local marker per failure type records unsent notices for retry on the next backup, including a successful run. The original job failure still reaches Task Scheduler. Scheduled retries can generate another notice if the problem persists.
+
+The job cannot send an alert if it never runs, such as when the PC stays off or the user stays signed out. Monitor missed runs independently before hosting. Verification, recovery and passphrase prompts do not generate failure emails.
+
 ## What is covered
 
 The local source is `127.0.0.1:5432/aavsar_db`. A PostgreSQL custom-format logical dump includes all businesses together, schema, data, Flyway history and grants. Global role passwords, server settings, Windows credentials, Gmail settings, external files and application binaries are separate. Keep the matching application revision and configuration available for recovery.
@@ -68,5 +87,7 @@ $bin = "$env:ProgramFiles\PostgreSQL\16\bin"
 Production cutover is a separate operator decision. Plan a write freeze, reconcile newer records, preserve a rollback copy, rotate credentials, re-establish backups and test both services before reopening access. Before accepting hosted customers, configure off-site backups, recovery objectives, alerting and a staging rehearsal. Use PostgreSQL continuous archiving or a managed equivalent if point-in-time recovery is required.
 
 ## Developer regression drill
+
+Use `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\backend\scripts\backup\test-alerts.ps1` for simulated failures, retry and redaction checks. It uses a temporary directory and a fake mail transport. No live services are interrupted.
 
 Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\test-local.ps1 -BackupOnly` from the repository root. It uses disposable clusters, two businesses and 12,000 sample bookings. It checks distinct payment totals, restricted staff and nonmember access, recovery, rotation, rollback, historical key selection, verification, tampering, a wrong passphrase and retention. A temporary directory simulates OneDrive for initial and subsequent copies. The two intentionally rejected archives produce expected error messages. Check the final success message and exit code.

@@ -10,7 +10,8 @@ echo 6. Change recovery passphrase and create a new verified backup
 echo 7. Enable OneDrive copies after testing your saved copy with option 3
 echo 8. Turn off future OneDrive copies
 echo 9. Recover an older local backup with this Windows account
-choice /c 123456789 /n /m "Press one number (1-9). No Enter needed: "
+echo A. Send a test alert to the saved ZERNO Gmail inbox
+choice /c 123456789A /n /m "Press 1-9 or A. No Enter needed: "
 set "selection=%errorlevel%"
 set "mode="
 if "%selection%"=="1" set "mode=Status"
@@ -22,6 +23,7 @@ if "%selection%"=="6" set "mode=Rotate"
 if "%selection%"=="7" set "mode=EnableOneDrive"
 if "%selection%"=="8" set "mode=DisableOneDrive"
 if "%selection%"=="9" set "mode=RecoverSaved"
+if "%selection%"=="10" set "mode=TestAlert"
 if not defined mode exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%script%" -Action %mode%
 if errorlevel 1 echo Review the warning or error above.
