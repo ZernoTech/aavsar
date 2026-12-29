@@ -140,6 +140,13 @@ class OwnerFlowTests {
             String b = json.readTree(api(other, "POST", "/venues", south, 201)).get("id").asString();
             api(other, "PUT", "/venues/" + a, south, 404);
             venues("PUT", "/" + b, north, 404);
+            // A renewal belongs to the authenticated business, even with a second owner signed in.
+            call("renewal", "{}", 204);
+            var pending = json.readTree(call("me", null, 200).body()).get("renewal_requested_at");
+            assertTrue(pending != null && !pending.isNull());
+            call("renewal", "{}", 204);
+            assertEquals(pending, json.readTree(call("me", null, 200).body()).get("renewal_requested_at"));
+            assertTrue(json.readTree(call(other, "me", null, 200).body()).get("renewal_requested_at").isNull());
             for (int round = 0; round < 3; round++) {
                 var one = json.readTree(venues("GET", "", null, 200)).get("venues");
                 var two = json.readTree(api(other, "GET", "/venues", null, 200)).get("venues");
@@ -445,6 +452,11 @@ class OwnerFlowTests {
             assertFalse(saved.get("halls").get(0).get("active").asBoolean());
             assertEquals(400, saved.get("halls").get(0).get("capacity").asInt());
             assertEquals("BANQUET_HALL", saved.get("halls").get(0).get("space_type").asString());
+            String archived = hall.substring(hall.lastIndexOf('/') + 1);
+            venues("GET", "/halls/" + archived + "/pricing", null, 404);
+            api("POST", "/calendar/check", """
+                {"start":"2027-04-12T18:00","end":"2027-04-13T01:00","spaces":["%s"]}
+                """.formatted(archived), 404);
             venues("PATCH", hall, "{\"active\":true}", 204);
             String base = hall.substring(hall.indexOf("/halls/"));
             String slot = """
@@ -504,9 +516,17 @@ class OwnerFlowTests {
                 api("POST","/contacts/enquiries",enquiry.replace(spaceId,previousHall.substring(previousHall.lastIndexOf('/')+1)),404);
             }
             String lead = json.readTree(api("POST","/contacts/enquiries",enquiry,201)).get("id").asString();
+            assertEnquiryRollback(lead, enquiry, spaceId);
             if (previousQuote != null) {
                 api("GET",previousQuote,null,404);
                 api("GET",previousQuote.replace("/quotes/","/payments/"),null,404);
+                api("POST",previousQuote+"/2/accept","{}",404);
+                api("POST",previousQuote.replace("/quotes/","/payments/"),
+                    payment(UUID.randomUUID().toString(),0,1),404);
+                String foreignSpace = previousHall.substring(previousHall.lastIndexOf('/') + 1);
+                api("POST", "/calendar/check", """
+                    {"start":"2027-04-12T18:00","end":"2027-04-13T01:00","spaces":["%s","%s"]}
+                    """.formatted(spaceId, foreignSpace), 404);
             }
             previousQuote = "/quotes/" + lead;
             quote(previousQuote, pack, packages, rental);
@@ -525,6 +545,16 @@ class OwnerFlowTests {
         }
     }
 
+    private void assertEnquiryRollback(String lead, String enquiry, String space) throws Exception {
+        String path = "/contacts/enquiries/" + lead;
+        String invalid = enquiry.replace(space, UUID.randomUUID().toString()).replace("Wedding", "Changed");
+        api("PUT", path, invalid, 404);
+        var contacts = json.readTree(api("GET", "/contacts", null, 200));
+        assertEquals("Wedding", contacts.get("enquiries").get(0).get("event_name").asString());
+        assertEquals(1, contacts.get("spaces").size());
+        assertEquals(space, contacts.get("spaces").get(0).get("hall_id").asString());
+    }
+
     void quote(String path,String pack,String packages,String rental) throws Exception {
         var catalogue=json.readTree(api("GET",path,null,200)).get("catalogue");
         assertEquals(2,catalogue.size());
@@ -541,6 +571,8 @@ class OwnerFlowTests {
         api("GET",path.replace("/quotes/","/payments/"),null,404);
         api("POST",path,offer,409);
         venues("PUT",packages+"/"+pack,rental,204);
+        // Refuse a stale catalogue item while allowing price-only negotiation on the saved snapshot.
+        api("POST",path,offer.replace("\"previous\":0","\"previous\":1"),409);
         String revised = """
             {"previous":1,"currency":"INR","items":[],"total":17500,"terms":"Two days","note":"Counteroffer"}
             """;
@@ -582,6 +614,9 @@ class OwnerFlowTests {
         String last=next.replace(key,UUID.randomUUID().toString()).replace("previous\":1","previous\":2")
                 .replace("TEST-1","TEST-FINAL").replace("5000.25","7499.50");
         api("POST",path,last,200);
+        // Retrying the advance after settlement must return its original receipt.
+        assertEquals(receipt,api("POST",path,advance,200));
+        api("POST",path,advance.replace("TEST-1","TEST-CHANGED"),409);
         var ledger=json.readTree(api("GET",path,null,200));
         assertEquals(3,ledger.get("receipts").size());
         assertEquals(12499.75,ledger.get("receipts").get(2).get("balance_after").asDouble());
@@ -598,6 +633,8 @@ class OwnerFlowTests {
         String check = "/calendar/check";
         String confirm = "/calendar/confirm/";
         api("POST",check,period.replace("04-14","04-11"),400);
+        api("POST",check,period.replace("09:00","09:00:01"),400);
+        api("POST",check,period.replace("2027-04-14T01:00","2027-04-12T09:00"),400);
         api("POST",confirm+first,period,412);
         for(String lead : java.util.List.of(first,second)) {
             String quote="/quotes/"+lead;
@@ -621,6 +658,10 @@ class OwnerFlowTests {
         String remaining=attempts.getFirst().join().statusCode()==201?second:first;
         String both=period.replace(space,other+"\",\""+space);
         api("POST",confirm+remaining,both,409);
+        // A failed two-space confirmation must leave no partial booking or history entry.
+        var afterConflict = json.readTree(api("GET","/bookings",null,200));
+        assertEquals(1,afterConflict.get("bookings").size());
+        assertEquals(1,afterConflict.get("history").size());
         assertTrue(json.readTree(api("POST",check,period.replace(space,other),200)).isEmpty());
         var conflict=json.readTree(api("POST",check,period.replace("04-12","04-13"),200));
         assertEquals(1,conflict.size());
@@ -631,6 +672,11 @@ class OwnerFlowTests {
         String booked=json.readTree(api("POST",confirm+remaining,both,201)).get("id").asString();
         assertEquals(2,json.readTree(api("GET","/calendar?start=2027-04-13T00:00&end=2027-04-14T00:00",null,200)).size());
         String path="/bookings/"+booked;
+        if (otherBooking != null) {
+            api("POST","/bookings/"+otherBooking+"/stage","{\"stage\":\"Preparing\"}",404);
+            api("POST","/bookings/"+otherBooking+"/reserve",
+                "{\"item\":\""+UUID.randomUUID()+"\",\"quantity\":1}",404);
+        }
         api("POST",path+"/stage","{\"stage\":\"Closed\"}",409);
         String directory="/bookings/staff";
         String member="""
@@ -858,10 +904,23 @@ class OwnerFlowTests {
         String q=json.readTree(api("GET","/quotes/"+remaining,null,200)).get("history").get(0).get("id").asString();
         api("POST","/payments/"+remaining,payment(q,1,400),200);
         api("POST",path+"/stage","{\"stage\":\"Closed\"}",200);
+        api("POST",path+"/stage","{\"stage\":\"Closed\"}",409);
+        var stages = new java.util.ArrayList<String>();
+        for (var row : json.readTree(api("GET","/bookings",null,200)).get("history")) {
+            if (booked.equals(row.get("booking_id").asString())) stages.add(row.get("stage").asString());
+        }
+        assertEquals(java.util.List.of("Confirmed","Preparing","In progress","Completed","Closed"), stages);
         api("POST","/calendar/"+booked+"/cancel","{}",409);
         assertEquals(17,json.readTree(api("GET","/bookings",null,200)).get("items").get(0).get("quantity").asInt());
         String receiptPath="/bookings/items/"+item+"/receive";
         String delivery="{\"reference\":\"INV-42\",\"quantity\":5}";
+        // Force the second write to fail. The receipt and its reference must roll back too.
+        assertEquals(1, admin.update("update stock_items set quantity=? where tenant_id=? and id=?",
+            Integer.MAX_VALUE, business, UUID.fromString(item)));
+        api("POST",receiptPath,delivery,409);
+        assertTrue(json.readTree(api("GET","/bookings/receipts",null,200)).isEmpty());
+        assertEquals(1, admin.update("update stock_items set quantity=17 where tenant_id=? and id=?",
+            business, UUID.fromString(item)));
         api("POST",receiptPath,delivery,200);
         api("POST",receiptPath,delivery.replace("INV","inv"),409);
         api("POST",receiptPath,delivery.replace(":5",":0"),400);

@@ -42,7 +42,9 @@ final class OperatingCosts {
             e.amount(),e.first(),e.frequency().name(),e.last());
     }
 
-    static Map<String,Object> report(JdbcTemplate db,LocalDate from,LocalDate to,boolean detail) {
+    static Map<String,Object> report(JdbcTemplate db, ReportPeriod period, boolean detail) {
+        LocalDate from = period.from();
+        LocalDate to = period.to();
         Map<String,Totals> totals=new TreeMap<>();
         List<Occurrence> rows=new ArrayList<>();
         Map<String,Map<String,BigDecimal>> categories=new TreeMap<>();
@@ -57,7 +59,7 @@ final class OperatingCosts {
                 t.sales=r.getBigDecimal("sales");
                 t.direct=r.getBigDecimal("direct");
                 t.missing=r.getInt("missing");
-            },from.atStartOfDay(),to.plusDays(1).atStartOfDay());
+            }, period.start(), period.endExclusive());
         db.query("""
             select * from operating_expenses where first_date<=? and (last_date is null or last_date>=?)
             and (stop_before is null or stop_before>?) and (frequency<>'Once' or first_date>=?)

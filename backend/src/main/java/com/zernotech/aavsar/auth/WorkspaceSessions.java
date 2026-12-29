@@ -15,12 +15,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.*;
+import com.zernotech.aavsar.tenancy.OwnerTenantContext;
+import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-@RestController
+@Service
 @Profile("runtime")
-@RequestMapping("/api/auth")
 class WorkspaceSessions {
     static final Duration IDLE = Duration.ofMinutes(30);
     static final Duration MAX_AGE = Duration.ofHours(12);
@@ -29,7 +29,12 @@ class WorkspaceSessions {
     // This registry lives as long as the embedded server's HTTP sessions.
     private final Map<UUID, Entry> owners = new ConcurrentHashMap<>();
 
-    WorkspaceSessions(JdbcTemplate db) { this.db = db; }
+    private final OwnerTenantContext tenant;
+
+    WorkspaceSessions(JdbcTemplate db, OwnerTenantContext tenant) {
+        this.db = db;
+        this.tenant = tenant;
+    }
 
     static boolean expired(Instant started, Instant last, Instant now) {
         return !now.isBefore(last.plus(IDLE)) || !now.isBefore(started.plus(MAX_AGE));
@@ -139,12 +144,10 @@ class WorkspaceSessions {
         if (entry != null) entry.end("SIGNED_OUT");
     }
 
-    @GetMapping("/sessions")
     @Transactional
     public Map<String,Object> list(Authentication auth, HttpServletRequest request) {
         Entry current = entry(request);
-        String[] ids = auth.getName().split(":");
-        db.queryForMap("select set_config('aavsar.user_id',?,true),set_config('aavsar.tenant_id',?,true)", ids[0], ids[1]);
+        tenant.bind(auth);
         var devices = owners.values().stream().filter(e -> e.belongsTo(auth) && e.touch(Instant.now(), false))
             .map(e -> new Device(e.id,e.label,e.method,e.started,e.last,e == current))
             .sorted(Comparator.comparing(Device::current).thenComparing(Device::last).reversed()).toList();
@@ -156,16 +159,12 @@ class WorkspaceSessions {
         return Map.of("devices", devices, "history", history);
     }
 
-    @DeleteMapping("/sessions/{id}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void revoke(Authentication auth, HttpServletRequest request, @PathVariable UUID id) {
+    void revoke(Authentication auth, HttpServletRequest request, UUID id) {
         var target = owners.get(id);
         if (target == null || !target.belongsTo(auth) || target == entry(request)
                 || !target.end("REMOTE_SIGN_OUT")) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
 
-    @DeleteMapping("/sessions/others")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
     void revokeOthers(Authentication auth, HttpServletRequest request) {
         var current = entry(request);
         owners.values().stream().filter(e -> e != current && e.belongsTo(auth))

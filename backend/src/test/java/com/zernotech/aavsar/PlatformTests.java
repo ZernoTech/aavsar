@@ -57,11 +57,14 @@ class PlatformTests {
         assertTrue(send("/platform.html",null,null,200).contains("Approve renewal"));
         send("/api/bookings",null,null,403);
         String plan="{\"name\":\"Venue\",\"months\":1,\"inr\":999}";
+        send("/platform/plans",plan.replace("\"months\":1","\"months\":3"),token,400);
         send("/platform/plans",plan,token,204);
         send("/platform/plans",plan,token,409);
         send("/platform/plans",plan.replace("999","-1"),token,400);
         String id=json.readTree(send("/platform/session",null,null,200)).get("plans").get(0).get("id").asString();
         send("/platform/plans/"+id+"/archive","{}",token,204);
+        send("/platform/plans/"+id+"/archive","{}",token,409);
+        assertTrue(json.readTree(send("/platform/session",null,null,200)).get("plans").isEmpty());
         var row=json.readTree(send("/platform/businesses",null,null,200)).get(0);
         assertEquals("Rose Hall",row.get("business").asString());
         String body=json.writeValueAsString(java.util.Map.of("id",row.get("id"),"requested",row.get("requested"),
