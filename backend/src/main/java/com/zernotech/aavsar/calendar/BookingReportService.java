@@ -1,10 +1,15 @@
 package com.zernotech.aavsar.calendar;
 
+import java.math.BigDecimal;
 import java.security.Principal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -25,7 +30,7 @@ class BookingReportService {
 
     public Map<String, Object> operating(Principal principal, LocalDate from, LocalDate to) {
         access.authorize(principal);
-        return OperatingCosts.report(db, new ReportPeriod(from, to), true);
+        return OperatingCosts.report(db, new ReportPeriod(from, to));
     }
 
     public Map<String, Object> runReport(Principal principal, LocalDate from, LocalDate to, boolean summary) {
@@ -41,11 +46,13 @@ class BookingReportService {
                 """, Long.class, period.endExclusive(), period.start()));
             return result;
         }
-        result.put("operating", OperatingCosts.report(db, period, false));
-        result.put("costs", costs(period));
-        result.put("events", events(period));
-        result.put("collections", collections(period));
-        result.put("totals", totals(period));
+        var ledger = ledger(period);
+        var collections = collections(period);
+        result.put("operating", OperatingCosts.summary(db, period, ledger.costs()));
+        result.put("costs", ledger.costs());
+        result.put("events", ledger.events());
+        result.put("collections", collections);
+        result.put("totals", totals(ledger.events(), collections));
         result.put("spaces", spaces(period));
         result.put("inventory", inventory(period));
         result.put("team", team(period));
@@ -57,9 +64,11 @@ class BookingReportService {
             select e.source,count(*) as enquiries,
                 count(*) filter(where exists(select from bookings b
                     where b.enquiry_id=e.id and b.cancelled_at is null)) as converted
-            from enquiries e where (e.created_at at time zone 'Asia/Kolkata')::date between ? and ?
+            from enquiries e
+            where e.created_at >= (?::timestamp at time zone 'Asia/Kolkata')
+              and e.created_at < (?::timestamp at time zone 'Asia/Kolkata')
             group by e.source order by enquiries desc,e.source
-            """, period.from(), period.to());
+            """, period.start(), period.endExclusive());
     }
 
     private List<Map<String, Object>> trend(ReportPeriod period) {
@@ -70,18 +79,20 @@ class BookingReportService {
             ledger as (
                 select p.received_on as day,q.currency,p.amount as cash,0 as sales
                 from payments p join quotations q on q.id=p.quote_id cross join bounds
-                where p.received_on between prev_lo and hi
+                where p.received_on between lo and hi or p.received_on between prev_lo and prev_hi
                 union all
                 select b.starts::date,q.currency,0,q.offered_total from bookings b
                 join quotations q on q.enquiry_id=b.enquiry_id and q.accepted_at is not null cross join bounds
-                where b.stage='Closed' and b.starts::date between prev_lo and hi
+                where b.stage='Closed' and (
+                    (b.starts>=lo and b.starts<hi+1) or (b.starts>=prev_lo and b.starts<prev_hi+1)
+                )
             ), periods as (
                 select currency,date_trunc('month',day::timestamp)::date as month_start,
                     sum(cash) filter(where day between lo and hi) as cash,
                     sum(cash) filter(where day between prev_lo and prev_hi) as prior,
                     sum(sales) filter(where day between lo and hi) as sales,
                     sum(sales) filter(where day between prev_lo and prev_hi) as prior_sales
-                from ledger cross join bounds where day between lo and hi or day between prev_lo and prev_hi
+                from ledger cross join bounds
                 group by currency,month_start
             )
             select c.currency,to_char(m,'YYYY-MM') as month,coalesce(a.cash,0) as collected,
@@ -93,34 +104,64 @@ class BookingReportService {
             """, period.from(), period.to(), period.from().minusYears(1), period.to().minusYears(1));
     }
 
-    private List<Map<String, Object>> costs(ReportPeriod period) {
-        return db.queryForList("""
-            select b.id,b.event_name,to_char(b.starts,'YYYY-MM-DD') as event_date,q.currency,
-                q.offered_total as sales,b.direct_cost,b.cost_revision,q.offered_total-b.direct_cost as contribution,
-                exists(select from event_expenses x where x.tenant_id=b.tenant_id and x.booking_id=b.id) as itemised,
-                (select string_agg(v.name||' / '||h.name,' + ' order by h.id)
-                    from booking_spaces bs join halls h on h.id=bs.hall_id join venues v on v.id=h.venue_id
-                    where bs.booking_id=b.id) as spaces,
-                (select string_agg(distinct rp.name||' #'||left(rp.id::text,8), ' + ')
-                    from jsonb_array_elements(q.snapshot->'items') line
-                    join rental_packages rp on rp.id::text=line->>'product') as packages
-            from bookings b join quotations q on q.enquiry_id=b.enquiry_id and q.accepted_at is not null
-            where b.stage='Closed' and b.starts>=? and b.starts<? order by b.starts,b.id
-            """, period.start(), period.endExclusive());
+    private record Ledger(List<Map<String, Object>> events, List<Map<String, Object>> costs) {}
+
+    private static Map<String, Object> fields(ResultSet row, String... names) throws SQLException {
+        var result = new LinkedHashMap<String, Object>();
+        for (String name : names) result.put(name, row.getObject(name));
+        return result;
     }
 
-    private List<Map<String, Object>> events(ReportPeriod period) {
-        return db.queryForList("""
+    // Keep one row per overlapping event. Aggregate rooms and receipts separately
+    // so a multi-space reservation never multiplies its payments.
+    private Ledger ledger(ReportPeriod period) {
+        var events = new ArrayList<Map<String, Object>>();
+        var costs = new ArrayList<Map<String, Object>>();
+        db.query("""
+            with selected as (
+                select b.tenant_id,b.id,b.event_name,b.stage,b.guests,b.starts,b.ends,b.direct_cost,b.cost_revision,
+                       q.id as quote_id,q.currency,q.offered_total as agreed,q.snapshot->'items' as items,
+                       b.stage='Closed' and b.starts>=? and q.id is not null as in_sales
+                from bookings b left join quotations q on q.tenant_id=b.tenant_id and q.enquiry_id=b.enquiry_id
+                    and q.accepted_at is not null and b.stage<>'Cancelled'
+                where b.starts<? and b.ends>?
+            ), rooms as (
+                select s.booking_id,string_agg(h.name,', ' order by h.name) as spaces,
+                       string_agg(v.name||' / '||h.name,' + ' order by h.id) as locations
+                from selected b join booking_spaces s on s.tenant_id=b.tenant_id and s.booking_id=b.id
+                join halls h on h.tenant_id=s.tenant_id and h.id=s.hall_id
+                join venues v on v.tenant_id=h.tenant_id and v.id=h.venue_id group by s.booking_id
+            ), paid as (
+                select p.quote_id,sum(p.amount) as amount from selected b
+                join payments p on p.tenant_id=b.tenant_id and p.quote_id=b.quote_id group by p.quote_id
+            )
             select b.id,b.event_name,b.stage,b.guests,to_char(b.starts,'YYYY-MM-DD HH24:MI') as starts,
-                   to_char(b.ends,'YYYY-MM-DD HH24:MI') as ends,
-                   (select string_agg(h.name,', ' order by h.name) from booking_spaces s
-                    join halls h on h.id=s.hall_id where s.booking_id=b.id) as spaces,
-                   q.currency,q.offered_total as agreed,
-                   q.offered_total-coalesce((select sum(amount) from payments where quote_id=q.id),0) as balance
-            from bookings b left join quotations q on q.enquiry_id=b.enquiry_id
-                and q.accepted_at is not null and b.stage<>'Cancelled'
-            where b.starts<? and b.ends>? order by b.starts,b.id
-            """, period.endExclusive(), period.start());
+                   to_char(b.ends,'YYYY-MM-DD HH24:MI') as ends,r.spaces,b.currency,b.agreed,
+                   b.agreed-coalesce(p.amount,0) as balance,b.in_sales,r.locations,
+                   to_char(b.starts,'YYYY-MM-DD') as event_date,b.direct_cost,b.cost_revision,
+                   b.agreed-b.direct_cost as contribution,
+                   case when b.in_sales then exists(select from event_expenses x
+                       where x.tenant_id=b.tenant_id and x.booking_id=b.id) end as itemised,
+                   case when b.in_sales then (
+                       select string_agg(distinct rp.name||' #'||left(rp.id::text,8), ' + ')
+                       from jsonb_array_elements(b.items) line
+                       join rental_packages rp on rp.id::text=line->>'product'
+                   ) end as packages
+            from selected b left join rooms r on r.booking_id=b.id left join paid p on p.quote_id=b.quote_id
+            order by b.starts,b.id
+            """, row -> {
+                var event = fields(row, "id", "event_name", "stage", "guests", "starts", "ends",
+                        "spaces", "currency", "agreed", "balance");
+                events.add(event);
+                if (row.getBoolean("in_sales")) {
+                    var cost = fields(row, "id", "event_name", "event_date", "currency", "direct_cost",
+                            "cost_revision", "contribution", "itemised", "packages");
+                    cost.put("sales", event.get("agreed"));
+                    cost.put("spaces", row.getString("locations"));
+                    costs.add(cost);
+                }
+            }, period.start(), period.endExclusive(), period.start());
+        return new Ledger(events, costs);
     }
 
     private List<Map<String, Object>> collections(ReportPeriod period) {
@@ -131,20 +172,28 @@ class BookingReportService {
             """, period.from(), period.to());
     }
 
-    private List<Map<String, Object>> totals(ReportPeriod period) {
-        return db.queryForList("""
-            with ledger as (
-                select q.currency,0 as agreed,0 as balance,p.amount as collected
-                from payments p join quotations q on q.id=p.quote_id where p.received_on between ? and ?
-                union all
-                select q.currency,q.offered_total,
-                       q.offered_total-coalesce((select sum(amount) from payments where quote_id=q.id),0),0
-                from bookings b join quotations q on q.enquiry_id=b.enquiry_id and q.accepted_at is not null
-                where b.starts<? and b.ends>? and b.stage<>'Cancelled'
-            )
-            select currency,sum(agreed) as agreed,sum(balance) as balance,sum(collected) as collected
-            from ledger group by currency order by currency
-            """, period.from(), period.to(), period.endExclusive(), period.start());
+    private static final class Amounts {
+        BigDecimal agreed = BigDecimal.ZERO, balance = BigDecimal.ZERO, collected = BigDecimal.ZERO;
+    }
+
+    // Event balances include receipts from any date. Collections follow the
+    // receipt date, including advances and payments on cancelled events.
+    static List<Map<String, Object>> totals(List<Map<String, Object>> events, List<Map<String, Object>> collections) {
+        var totals = new TreeMap<String, Amounts>();
+        for (var event : events) {
+            if (event.get("currency") == null) continue;
+            var t = totals.computeIfAbsent((String) event.get("currency"), key -> new Amounts());
+            t.agreed = t.agreed.add((BigDecimal) event.get("agreed"));
+            t.balance = t.balance.add((BigDecimal) event.get("balance"));
+        }
+        for (var receipt : collections) {
+            var t = totals.computeIfAbsent((String) receipt.get("currency"), key -> new Amounts());
+            t.collected = t.collected.add((BigDecimal) receipt.get("amount"));
+        }
+        var rows = new ArrayList<Map<String, Object>>();
+        totals.forEach((currency, t) -> rows.add(Map.of("currency", currency, "agreed", t.agreed,
+                "balance", t.balance, "collected", t.collected)));
+        return rows;
     }
 
     private List<Map<String, Object>> spaces(ReportPeriod period) {

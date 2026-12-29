@@ -1,7 +1,9 @@
 import { defineConfig } from "vite";
 
-// No development API proxy. Unmocked calls must never reach the owner's database.
+// Neither test server proxies unmocked calls to the owner's database.
+const isolated = { host: "127.0.0.1", port: 5174, strictPort: true, cors: false };
 export default defineConfig({
   cacheDir: "node_modules/.vite-test",
-  server: { host: "127.0.0.1", port: 5174, strictPort: true, cors: false },
+  server: isolated,
+  preview: isolated,
 });

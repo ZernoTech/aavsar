@@ -16,6 +16,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -23,9 +26,11 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties={"ZERNO_MAIL_MODE=preview", "server.address=127.0.0.1"})
+    properties={"ZERNO_MAIL_MODE=preview", "server.address=127.0.0.1",
+        "AAVSAR_METRICS_TOKEN=" + OwnerFlowTests.TEST_SCRAPE_TOKEN})
 @EnabledIfEnvironmentVariable(named="AAVSAR_TEST_FIXTURES", matches="true")
 class OwnerFlowTests {
+    static final String TEST_SCRAPE_TOKEN = "test-only-0123456789-abcdefghij-klmnopqrst";
     @TempDir static Path mailbox;
 
     @DynamicPropertySource
@@ -79,6 +84,50 @@ class OwnerFlowTests {
     }
     HttpClient client = browser();
     JsonMapper json = new JsonMapper();
+    @MockitoSpyBean(name="databaseProbe") HealthIndicator databaseProbe;
+
+    @Test
+    void databaseFailureTakesOnlyReadinessDown() throws Exception {
+        org.mockito.Mockito.doReturn(Health.down().withDetail("cause", "private-probe-error").build())
+            .doCallRealMethod().when(databaseProbe).health();
+        assertEquals(200, MonitoringChecks.get(client, port, "health/liveness", null).statusCode());
+        var down = MonitoringChecks.get(client, port, "health/readiness", null);
+        assertEquals(503, down.statusCode());
+        assertEquals(json.readTree("{\"status\":\"DOWN\"}"), json.readTree(down.body()));
+        MonitoringChecks.verifyProbes(client, port);
+    }
+
+    @Test
+    void ownerProbesAndProtectedMetrics() throws Exception {
+        MonitoringChecks.verifyProbes(client, port);
+        var health = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port +
+            "/api/health?test=private-marker")).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, health.statusCode());
+        assertEquals("Aavsar", json.readTree(health.body()).get("application").asString());
+        var scrape = MonitoringChecks.get(client, port, "prometheus", TEST_SCRAPE_TOKEN);
+        assertEquals(200, scrape.statusCode());
+        assertTrue(scrape.body().contains("http_server_requests_seconds_bucket"));
+        assertTrue(scrape.body().contains("hikaricp_connections_pending"));
+        assertTrue(scrape.body().contains("aavsar_database_ready"));
+        assertTrue(scrape.body().contains("service=\"owner\""));
+        assertFalse(scrape.body().contains("private-marker"));
+        assertFalse(scrape.body().contains(TEST_SCRAPE_TOKEN));
+        assertEquals(403, MonitoringChecks.get(client, port, "env", TEST_SCRAPE_TOKEN).statusCode());
+    }
+
+    @Test
+    void ownerSignInLogoLoadsBeforeAuthentication() throws Exception {
+        var root = URI.create("http://127.0.0.1:" + port);
+        var page = client.send(HttpRequest.newBuilder(root.resolve("/owner.html")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, page.statusCode());
+        assertTrue(page.body().contains("src=\"/aavsar-logo.webp\""));
+        var logo = client.send(HttpRequest.newBuilder(root.resolve("/aavsar-logo.webp")).build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, logo.statusCode());
+        assertEquals("image/webp", logo.headers().firstValue("Content-Type").orElseThrow());
+        assertTrue(logo.body().length > 0);
+    }
 
     HttpResponse<String> call(String path, String body, int status) throws Exception {
         return call(client, path, body, status);
@@ -1013,6 +1062,8 @@ class OwnerFlowTests {
         api("POST",op,once.replace("Once","Yearly").replace("2027-04-01","2026-04-01")
             .replace(currency,currency.equals("USD")?"INR":"USD").replaceFirst("[a-f0-9-]{36}",UUID.randomUUID().toString()),200);
         var totals=json.readTree(api("GET",april,null,200)).get("operating").get("statements");
+        var detailed=json.readTree(api("GET",op+"?from=2027-04-01&to=2027-05-31",null,200));
+        assertEquals(detailed.get("statements"),totals);
         assertEquals(2,totals.size());
         for(var t:totals)assertEquals(currency.equals(t.get("currency").asString())?269.5:-100.0,t.get("profit").asDouble());
         var todayIST=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
@@ -1024,6 +1075,10 @@ class OwnerFlowTests {
         api("GET",reports+"2026-01-01&to=2027-04-12",null,400);
         var report=json.readTree(api("GET",reports+"2027-04-13&to=2027-04-13",null,200));
         assertEquals(2,report.get("events").size());
+        // Both overlapping events belong in the register, but neither starts on day two.
+        assertTrue(report.get("costs").isEmpty());
+        assertEquals(1,report.get("totals").size());
+        assertEquals(0,report.get("totals").get(0).get("collected").asInt());
         assertEquals(500,report.get("totals").get(0).get("agreed").asInt());
         assertEquals(0,report.get("totals").get(0).get("balance").asInt());
         assertEquals(0,report.get("collections").size());

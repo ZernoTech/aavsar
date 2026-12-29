@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Brand } from "./Brand";
 import { roles, type Role } from "./security/roles";
 export type EmployeeProfile = {
   id: string;
@@ -143,8 +144,9 @@ export function Employee({
   );
   return (
     <main className="employee contacts bookings">
-      <div className="row">
-        <strong>Aavsar · {profile.business_name}</strong>
+      <div className="row staffHeader">
+        <Brand />
+        <span>{profile.business_name}</span>
         <button
           onClick={() => exit().catch(() => say("Sign out failed. Try again."))}
         >

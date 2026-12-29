@@ -1,7 +1,5 @@
 export function Brand() {
   return (
-    <div className="brand">
-      <span>✳</span>Aavsar
-    </div>
+    <img className="brand" src="/aavsar-logo.webp" alt="Aavsar" width="900" height="300" />
   );
 }

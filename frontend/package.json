@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:check": "npm run build -- --manifest && node scripts/check-bundles.mjs",
+    "test:production": "npm run build:check && playwright test --config playwright.production.config.ts --output=node_modules/production-results",
     "preview": "vite preview",
     "test": "playwright test --output=node_modules/test-results"
   },

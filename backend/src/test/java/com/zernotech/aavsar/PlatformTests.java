@@ -12,12 +12,18 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties={"ZERNO_MAIL_MODE=preview","LOCALAPPDATA=target/test-preview/${random.uuid}"})
+        properties={"ZERNO_MAIL_MODE=preview","LOCALAPPDATA=target/test-preview/${random.uuid}",
+                "AAVSAR_METRICS_TOKEN="})
 @EnabledIfEnvironmentVariable(named="AAVSAR_PLATFORM_FIXTURES", matches="true")
 class PlatformTests {
     @Value("${local.server.port}") int port;
     HttpClient client=HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
     JsonMapper json=new JsonMapper();
+
+    @Test void platformProbes() throws Exception {
+        MonitoringChecks.verifyProbes(client, port);
+        assertEquals(403, MonitoringChecks.get(client, port, "prometheus", "a".repeat(40)).statusCode());
+    }
 
     String send(String path,String body,String token,int expected) throws Exception {
         var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path));
@@ -43,6 +49,7 @@ class PlatformTests {
         assertTrue(csrf.find());
         send("/login","username=zerno&password="+URLEncoder.encode(System.getenv("ZERNO_SECRET"),"UTF-8"),csrf.group(1),302);
         var token=json.readTree(send("/platform/session",null,null,200)).get("token").asString();
+        send("/actuator/prometheus",null,null,403);
         String invites="/platform/invitations";
         String invite="{\"email\":\"demo@example.test\",\"business\":\"Demo Hall\",\"existing\":false,\"mode\":\"preview\"}";
         send(invites,invite.replace("preview","smtp"),token,409);

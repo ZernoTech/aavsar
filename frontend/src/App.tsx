@@ -1,9 +1,12 @@
 import { SignIn } from "./auth/SignIn";
 import { useWorkspaceSession } from "./auth/useWorkspaceSession";
-import { Employee, type EmployeeProfile } from "./employee";
-import { PausedAccount } from "./workspace/Account";
-import { Dashboard } from "./workspace/Dashboard";
+import type { EmployeeProfile } from "./employee";
+import { lazyScreen, Screen } from "./workspace/Screen";
 import type { Owner } from "./workspace/owner";
+
+const Dashboard = lazyScreen(() => import("./workspace/Dashboard").then(m => m.Dashboard));
+const Employee = lazyScreen(() => import("./employee").then(m => m.Employee));
+const PausedAccount = lazyScreen(() => import("./workspace/Account").then(m => m.PausedAccount));
 
 function isOwner(profile: Owner | EmployeeProfile): profile is Owner {
   return profile.role_code === "OWNER";
@@ -25,10 +28,18 @@ export function App() {
   if (profile === undefined) return <p>Loading workspace…</p>;
   if (!profile) return <SignIn refresh={refresh} />;
   if (!isOwner(profile))
-    return <Employee key={profile.id} profile={profile} refresh={refresh} exit={logout} />;
+    return (
+      <Screen key={profile.id}>
+        <Employee profile={profile} refresh={refresh} exit={logout} />
+      </Screen>
+    );
 
   const paused = ["Expired", "Suspended", "Cancelled"].includes(profile.subscription_status);
   const Workspace = paused ? PausedAccount : Dashboard;
   // Reset navigation and all data loaded by the previous business on account changes.
-  return <Workspace key={profile.id} owner={profile} refresh={refresh} logout={logout} />;
+  return (
+    <Screen key={profile.id}>
+      <Workspace owner={profile} refresh={refresh} logout={logout} />
+    </Screen>
+  );
 }

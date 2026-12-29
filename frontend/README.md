@@ -11,11 +11,24 @@ Run `npm run build` for type checking and a production bundle. Deploy behind a s
 
 With Microsoft Edge installed, use `npm test` for the phone and desktop journeys. Playwright starts an isolated Vite server on port 5174 with no API proxy. The tests mock authentication and business requests. For the full frontend and backend checks, see [Verification](../docs/owner-onboarding.md#verification).
 
+## Phase 5 performance checks
+
+Run these commands from `frontend` with Node 24. The development and production test servers both use port 5174, so run the suites separately.
+
+1. `npm run build:check` creates the production bundle and checks compressed JavaScript sizes. The script follows static imports in Vite's manifest and counts each file once per screen. It excludes fonts, styles, API data and subsequent navigation.
+2. `npm run test:production` includes that build check, then runs Playwright against the local preview with mocked business APIs. It also checks that Reports loads on demand and that a failed download leaves navigation available.
+3. `npm test` runs the same journeys against the development server. Neither test server has an API proxy.
+
+The initial budgets in `scripts/check-bundles.mjs` allow some growth over the first split build. Review unexpected increases for imports that load a whole editor, report or export library on the overview. Compare measurements with the same Node version. These are compressed size checks. Measure actual loading times against a deployed staging environment separately.
+
+For deployment, publish the generated assets before switching the entry HTML. Keep previous hashed assets available for open tabs during rollout. Revalidate the HTML on new visits and reserve long-lived immutable caching for content-hashed assets. The **Reload Aavsar** action recovers from a missing module by requesting a fresh entry page.
+
 ## Frontend structure
 
 - `src/main.tsx` mounts React. `App.tsx` chooses sign-in, employee, paused owner or active owner views. Changing the business ID remounts the owner workspace and clears its local state.
 - `src/auth/` contains the form screens, OTP and password flows, authentication requests and session checks. Focus and idle checks use the background header. Signing out cancels any pending session check.
 - `src/workspace/Dashboard.tsx` keeps each page label and icon together. Its navigation state carries an enquiry ID into Calendar or a booking ID into Bookings. Keep record data inside the relevant page.
+- `src/workspace/Screen.tsx` handles loading and recovery for deferred screens. Overview uses `BusinessSummary` and `VenueSummary` independently of the full Reports and Venues pages.
 - `src/workspace/Account.tsx` and `Subscription.tsx` display subscription and session controls. The backend enforces access, tenant ownership and plan limits.
 - `src/venues/` contains venue and space forms, filters and labels. The customer editor can retain an archived preference. Calendar only selects active spaces for new reservations.
 - `src/contacts/directory.ts` defines the customers, enquiries and preferred spaces shared by Contacts and Calendar. Form submission keeps each enquiry linked to its customer.

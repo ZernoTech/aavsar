@@ -13,7 +13,6 @@
 }
 h1,
 h2,
-.brand,
 b {
   font:
     400 30px/1.15 Fraunces,
@@ -90,19 +89,14 @@ aside {
   top: 0;
 }
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 34px;
-  letter-spacing: -1.5px;
-  padding-left: 13px;
-}
-.brand span {
-  font: 38px/1 Georgia;
-  color: var(--gold);
+  display: block;
+  width: 100%;
+  max-width: 198px;
+  height: auto;
+  flex-shrink: 0;
 }
 aside small {
-  margin: 64px 15px 17px;
+  margin: 36px 15px 17px;
   color: #93b9ae;
 }
 aside button {
@@ -360,12 +354,13 @@ dd {
   gap: 40px;
 }
 .cover .brand {
-  padding: 0;
+  max-width: clamp(222px, 20vw, 300px);
+  transform: translateX(-5%);
 }
 .cover h1 {
   font-size: clamp(38px, 4vw, 66px);
 }
-.cover img {
+.coverArt {
   width: 110%;
   align-self: center;
 }
@@ -427,13 +422,13 @@ dd {
     padding: 16px 4% 8px;
   }
   aside small,
-  .cover img,
+  .coverArt,
   .cover > div:nth-child(2) {
     display: none;
   }
   .out {
     position: absolute;
-    top: 13px;
+    top: 18px;
     right: 4%;
     width: auto;
   }
@@ -455,7 +450,11 @@ dd {
     padding: 20px 4%;
   }
   .cover {
-    padding: 25px;
+    padding: 15px 6%;
+  }
+  aside .brand,
+  .cover .brand {
+    max-width: min(165px, 55vw);
   }
 }
 @media (max-width: 660px) {
@@ -1183,8 +1182,31 @@ dd {
   padding: 24px;
   overflow-wrap: anywhere;
 }
-.employee > .row {
-  margin-bottom: 40px;
+.employee .staffHeader {
+  background: var(--forest);
+  color: white;
+  padding: 8px 18px 8px 10px;
+  border-radius: 14px;
+  margin-bottom: 32px;
+}
+.staffHeader .brand {
+  width: 144px;
+}
+.staffHeader span {
+  flex: 1 1 150px;
+  font-weight: 600;
+  font-size: 14px;
+  color: #fbf4e4;
+}
+.staffHeader button:hover {
+  color: var(--gold);
+}
+@media (max-width: 540px) {
+  .staffHeader span {
+    order: 1;
+    flex-basis: 100%;
+    padding: 0 8px 4px;
+  }
 }
 .employee .card {
   margin: 18px 0;

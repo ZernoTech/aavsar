@@ -1,0 +1,72 @@
+# Windows backup and recovery
+
+## Set up on the local Aavsar computer
+
+Use the Windows account that runs Aavsar. Keep the repository in a trusted, stable folder. The task executes scripts from this checkout. The tools require PostgreSQL 16 and Node.js 24 in their standard Program Files locations and Windows PowerShell 5.1. Allow room for the database, indexes, temporary dumps and retained archives. Enable disk encryption because temporary recovery data is plaintext.
+
+1. Double-click **Configure Aavsar Backup.cmd**. Save a new unique recovery passphrase of 20 or more characters in a separate password manager. Type it twice in the hidden prompts.
+2. Enter the existing local PostgreSQL administrator password for `postgres` when prompted. Setup uses it once to create `aavsar_backup`. Keep it private. A retry can reuse the saved passphrase and any previously provisioned login.
+3. Wait for the restore checks, verified archive path and **Backup setup complete**. Only a successful backup triggers task registration. If Task Scheduler denies registration, the verified file remains. Check task permissions and retry setup under the same account.
+4. Open **Aavsar Backup.cmd**, choose **1** and check the latest file and next scheduled time. **2** makes an extra verified backup. **3** tests the latest file with the passphrase you saved independently. Test this before relying on automation.
+5. Copy only verified `.avb` files to separate protected off-machine storage. Keep the recovery passphrase independently accessible. Rehearse recovery from that copy on another isolated machine. Never upload archives, credentials, recovery directories or code screenshots containing secrets to GitHub.
+
+Option **5** tests the newest local archive with the passphrase protected by the original Windows account. It performs an isolated restore without displaying the passphrase. Only option **3** checks whether your separately saved passphrase works. Press **3** once without Enter. Wait for the hidden prompt, type the passphrase and then press Enter. One blank entry prompts again. A second blank cancels the check. If you lose the independent copy, preserve the existing Windows profile, settings and archives until you have established and tested independent recovery.
+
+The task **Aavsar - verified daily backup** runs at 8 PM local time as the current signed-in user. It requests catch-up when available and two retries 15 minutes apart on failure. A powered-off computer or signed-out user can miss runs. Check option **1** after the first scheduled run. Task result 0 means success and 267011 means it has not run yet. A missing or disabled task, a failed last run or no archive in 26 hours needs investigation. Run option **2** to diagnose a failure interactively. Do not depend on this schedule for unattended hosting.
+
+## Change the passphrase and verify your independent copy
+
+1. Use the original Windows account. If you have lost your independent copy, check option **5** first. Leave the existing Windows profile, archives and settings in place.
+2. Create a unique single-line passphrase of at least 20 characters. Save it in a password manager you can access from another device. Give the entry a date so you can match it to the archives it protects. The timestamp in an archive filename only identifies when it was created.
+3. Open **Aavsar Backup.cmd** and press **6** once without Enter. Type the new passphrase at the hidden prompt, press Enter and repeat. You can cancel before confirmation with Ctrl+C. This requires the working Windows settings and local database. It does not ask for the previous passphrase.
+4. Wait for **Passphrase changed** and the verified archive path. The tool creates a fresh snapshot and tests an isolated restore before changing the setting used by future backups. It skips retention on this run. Future regular backups still apply normal local retention.
+5. Reopen the menu, press **3**, then enter the new passphrase from your independent copy. Wait for **Your separate passphrase works**. If the test fails, check your saved entry and try again. Preserve your Windows profile and archives.
+
+Older backups keep their original passphrases. Keep previous password manager entries for as long as you need those files. On the original Windows profile, **9** lets you select a local archive by its original filename and recover it with the saved Windows setting into a separate stopped cluster. Protect this plaintext cluster as described below. Preserve the Windows-protected setting history. Losing this profile without an independent copy of the original passphrase can make those older files unusable on another PC.
+
+## Optional copies to personal OneDrive
+
+1. Check that the personal OneDrive account on this PC is approved for data from every business. Use a private, unshared destination. Keep all recovery passphrases outside this folder.
+2. After **3** succeeds, reopen the menu and press **7**. Check the displayed destination and type **ENABLE** followed by Enter. Press Enter alone to cancel. If a new backup appeared since verification, repeat **3** for the latest file.
+3. The tool copies only the latest verified encrypted archive to OneDrive under **ZERNO Technologies → Aavsar → Database Backups**. It compares the local copy with the verified file. Future regular backups also copy there. Earlier files, Windows settings, lock files and recovery workspaces stay local.
+4. Sign in to OneDrive on the web and confirm the exact filename appears. A local file check cannot confirm the cloud upload. Download a copy and rehearse recovery on an isolated host. Review the folder after the next scheduled backup too.
+5. Check **1** for configuration status. A change to the linked account, folder or recovery setting pauses copies. Check the destination before repeating **3** and **7**. If copying fails after a local backup succeeds, the verified local archive remains available. Run **2** to retry with a fresh backup after correcting the problem.
+6. Press **8** to stop future copies. Existing cloud files remain until you remove them. Monitor storage and manage retention separately. OneDrive sync can propagate deletions, so keep a separate offline or immutable copy for disaster recovery.
+
+## What is covered
+
+The local source is `127.0.0.1:5432/aavsar_db`. A PostgreSQL custom-format logical dump includes all businesses together, schema, data, Flyway history and grants. Global role passwords, server settings, Windows credentials, Gmail settings, external files and application binaries are separate. Keep the matching application revision and configuration available for recovery.
+
+This is a dedicated-cluster setup. The backup login needs BYPASSRLS to read every tenant. It has SELECT grants on public tables and sequences, including future objects created there by postgres, and defaults to read-only transactions. Restrict this account to the Aavsar database and loopback in server access rules. Review grants for any future schemas or additional object owners. Never use this role for either web service. DPAPI protects the generated backup password and recovery passphrase for the local Windows user. Anyone running as that user can use those settings.
+
+Archives live in `%LOCALAPPDATA%\ZERNO\Aavsar\Backups`. The format uses Node's scrypt and AES-256-GCM with a random salt and nonce per file. Before publishing an archive, the script authenticates it, restores it into a new loopback cluster, checks schema, permissions, tenant isolation without an identity and the booking overlap constraint, then stops the cluster. This checks restorability without reconciling every live business balance. Only after success does retention remove matching archives older than 30 days, keeping at least the seven newest. Concurrent operations use a shared lock.
+
+An interrupted run can leave a private `work-*` folder. Review it promptly. If a temporary database is running, identify its exact data path and port before stopping it. Never delete a running cluster. Avoid copying the entire backup directory because recovery workspaces contain unencrypted data.
+
+## Recover without overwriting the live database
+
+1. During an incident, isolate affected services and preserve the current database and logs. Record the last known good backup timestamp and potential missing transactions. Restore only trusted archives. A PostgreSQL dump may execute SQL as the recovery administrator.
+2. On a separate trusted Windows host, install the matching tools and checkout. Copy the chosen archive there. Setup and original DPAPI files are unnecessary for recovery.
+3. Open **Aavsar Backup.cmd**, choose **4**, enter the full archive path, the original recovery passphrase and a **new** recovery administrator password. The tool leaves a new stopped PostgreSQL cluster in a private `recovered-*` folder. Keep this plaintext folder protected. No existing data directory or service is replaced.
+4. On the recovery host, use the printed folder and a free port. The following example uses 55432. Keep the service bound to loopback.
+
+```powershell
+$data = Read-Host 'Exact recovered folder path'
+$bin = "$env:ProgramFiles\PostgreSQL\16\bin"
+& "$bin\pg_ctl.exe" -D $data -o "-h 127.0.0.1 -p 55432" -l "$data\review.log" -w start
+& "$bin\psql.exe" -X -W -h 127.0.0.1 -p 55432 -U postgres -d aavsar_db
+```
+
+5. Verify the restored migration version and expected data. The application roles are created with NOLOGIN. For a controlled staging test, set fresh credentials using psql's `\password aavsar_runtime` and `\password aavsar_platform`, then enable LOGIN on those roles only. Keep the backup role disabled until separately re-provisioned. End psql with `\q`.
+6. Point isolated application instances at the recovered host and port, with outbound mail disabled. The normal local launchers are pinned to port 5432. Confirm two businesses remain separate, test multi-day availability and reconcile receipts, balances, expenses and subscriptions against trusted records. Check for stale credentials, pending activation codes and changes since the snapshot.
+7. Record restore duration and missing transactions. Stop the staging cluster when finished.
+
+```powershell
+& "$bin\pg_ctl.exe" -D $data -m fast -w stop
+```
+
+Production cutover is a separate operator decision. Plan a write freeze, reconcile newer records, preserve a rollback copy, rotate credentials, re-establish backups and test both services before reopening access. Before accepting hosted customers, configure off-site backups, recovery objectives, alerting and a staging rehearsal. Use PostgreSQL continuous archiving or a managed equivalent if point-in-time recovery is required.
+
+## Developer regression drill
+
+Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\test-local.ps1 -BackupOnly` from the repository root. It uses disposable clusters, two businesses and 12,000 sample bookings. It checks distinct payment totals, restricted staff and nonmember access, recovery, rotation, rollback, historical key selection, verification, tampering, a wrong passphrase and retention. A temporary directory simulates OneDrive for initial and subsequent copies. The two intentionally rejected archives produce expected error messages. Check the final success message and exit code.

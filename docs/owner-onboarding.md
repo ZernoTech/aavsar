@@ -95,6 +95,84 @@ For backend checks alone, run `powershell.exe -NoProfile -ExecutionPolicy Bypass
 
 Before public launch verify live email delivery, rate limiting, account recovery, admin authentication, HTTPS and subscription enforcement. Keep this development instance on loopback.
 
+## Phase 5 calendar and report performance
+
+From the repository root, run the following in PowerShell after the usual backend checks have populated the Maven cache.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\test-local.ps1 -PerformanceOnly
+```
+
+This opt-in run creates a temporary PostgreSQL 16 cluster with two businesses, 100 halls and 6,000 closed bookings per business. It checks owner visibility, staff and non-member restrictions on a reused query plan, midnight in India, availability and year-over-year totals. Use the script to keep these fixtures separate from your local accounts.
+
+The four `PERF` lines give medians of five calls after warm-up for April 2026. Measurements cover the Spring service, authorization, PostgreSQL and result mapping. They exclude HTTP, browser work and concurrent traffic. Compare runs on the same machine with the same workload. Timing alone does not determine whether the tests pass.
+
+V36 adds tenant and date indexes for enquiries, payments and bookings. It evaluates owner permissions once per statement while retaining row-level tenant checks. V37 applies that same permission evaluation to halls and venues. The local upgrade uses the existing Flyway runner. Stop the owner runtime on port 8082, then run the following from the repository root and enter the local postgres administrator password at the hidden prompt.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\migrate-local.ps1
+```
+
+Check for `Database migrations checked successfully.` and version 37 in `backend/target/local-migration.log` before running `Start Aavsar.cmd` again. The launcher skips services already listening. For a hosted upgrade, rehearse with a populated staging database and schedule a maintenance window. Index builds and policy changes can block writes while the migration runs.
+
+## Phase 5 concurrent owner checks
+
+1. Run the normal backend checks first on a new machine to populate the Maven cache. Wait for other test runs to finish. Double-click **Check Aavsar Load.cmd** in the project root. For an unattended run use `& '.\Check Aavsar Load.cmd' --no-pause` in PowerShell.
+2. Wait for **Concurrent workspace checks passed**. The latest run replaces `backend/target/load-check.log`. For raw console output run `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\backend\scripts\test-local.ps1 -ConcurrentOnly` from the root instead.
+3. Compare the `LOAD` lines at 2, 6 and 12 active users. Each user makes 50 sequential HTTP requests without pauses, starting at different points in the same five-action cycle. The 1,000 timed reads cover venue lists, monthly calendars, one-room availability, report summaries and full reports. Logins, warm-up and booking attempts are separate. Timings include HTTP through receipt of the response body. Throughput also includes client validation.
+4. Check the 95th percentile (`p95`) for each action and the pool samples. For example, a p95 of 800 ms means at least 95% of the sampled responses took 800 ms or less. `queuedSamples` counts samples with a thread waiting for a database connection, taken roughly every 50 ms. Brief waits may go unsampled.
+5. Each business should have one HTTP 201 and five HTTP 409 results for six simultaneous confirmations on one room. A different user can win each time. The test verifies the stored reservation and history, second-day conflict, midnight release and rejection of another business's room ID.
+
+The runner creates a temporary PostgreSQL cluster and an embedded owner server on random loopback ports. Twelve synthetic owner accounts use separate cookies, CSRF tokens and real password sign-in across two businesses. Each business has 100 rooms and 6,000 prior bookings. Different names and prices distinguish the businesses in responses. No development data or email settings are needed. Never enable these fixture flags on a shared server.
+
+The pass condition is correctness under this workload. Use timings to compare repeated runs on the same hardware. This short local check does not establish a hosted customer capacity, sustained peak load or browser rendering speed.
+
+### Extended checks with 25 and 50 owners
+
+1. From the project root in PowerShell run `& '.\Check Aavsar Load.cmd' --extended --no-pause`. Keep the machine available for this test. Generating the data, signing in and processing the requests can take several minutes.
+2. Look for `LOAD users=25 requests=1250` and `LOAD users=50 requests=2500`. Users sign in individually before measurement. Each round includes a separate race to reserve a two-day slot in each business. At 25 users, expect 12 conflicts at Rose Hall and 11 at Lake Hall. At 50 users, expect 24 conflicts at each. Each business must record exactly one successful confirmation per round.
+3. Check for the final success message. Compare the p95 and requests per second with earlier runs. Keep a copy of `backend/target/load-check.log` before running again.
+
+To compare pool limits without changing the owner application, run each command separately. The override applies only to the temporary owner server.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\test-local.ps1 -ConcurrentOnly -Extended -PoolSize 6
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\test-local.ps1 -ConcurrentOnly -Extended -PoolSize 10
+```
+
+For SQL measurements add `-ProfileSql` to the `-PerformanceOnly` command. This loads `pg_stat_statements` only in the disposable PostgreSQL instance and reports the most expensive repeated runtime statements. The PostgreSQL installation must include the extension. The owner service itself does not require it.
+
+### Choosing the owner connection pool
+
+The owner API defaults to six connections per instance. Set `AAVSAR_DB_POOL_SIZE` in the owner service environment before startup to override it. This leaves the platform service and PostgreSQL server configuration unchanged. Before scaling, budget all instances together with the platform, migrations and administration connections. Repeat these measurements on the intended hosting hardware.
+
+The full report now reads the event register and direct costs together. It aggregates payments separately from space names, then reuses the resulting amounts for currency totals and the operating statement. The report still uses a single repeatable-read transaction. Overlapping events, closed sales by start date and collections by receipt date remain separate. Compare the operating statement against the detailed expense report for the same period.
+
+Initial local comparison with two businesses and 12,000 historical bookings. Each row is one observed run. Throughput covers the full mix of five actions.
+
+| Version | Pool | Users | Requests per second | Full report p95 | Availability p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| V36 original report | 10 | 25 | 33.30 | 2,087 ms | 1,117 ms |
+| V37 revised report | 10 | 25 | 56.78 | 1,431 ms | 780 ms |
+| V37 revised report | 6 | 25 | 53.63 | 986 ms | 879 ms |
+| V36 original report | 10 | 50 | 29.49 | 9,642 ms | 5,169 ms |
+| V37 revised report | 10 | 50 | 66.98 | 1,941 ms | 1,716 ms |
+| V37 revised report | 6 | 50 | 62.53 | 1,628 ms | 1,457 ms |
+
+Six connections gave better full-report p95 in both rounds while ten gave higher throughput. Both pools reached their limits under sustained requests without pauses. At 50 users, the six-connection pool had waiting requests in 621 of 630 samples. Monitor waits and long-running statements in staging. These timings are observations on one machine and can vary between runs.
+
+### Initial local results with V36
+
+Both measured runs below used normal PostgreSQL write durability and a pool of 10 connections. Each run validated 1,000 reads, two successful confirmations, ten expected conflicts and 36 follow-up checks. Each range spans the two runs.
+
+| Active users | Requests per second | Availability p95 | Full report p95 | Peak waiting threads |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | 20.15–23.52 | 44–47 ms | 305–454 ms | 0 |
+| 6 | 30.47–33.28 | 65–78 ms | 708–733 ms | 0 |
+| 12 | 30.65–36.93 | 192–223 ms | 1,333–1,947 ms | 2 |
+
+At 12 users, requests waited for a connection in 202 of 251 samples in one run and 220 of 300 in the other. Full reports had the highest latency. Profile their SQL and transaction duration before changing pool size. Repeat the same mix to assess any improvement.
+
 ## Local migration to V30
 
 From the project root run .\backend\scripts\migrate-local.ps1 in a separate PowerShell window. It runs Flyway via the Spring context test with local postgres credentials. Check backend/target/local-migration.log before restarting the runtime. V26 adds a separate platform service. V27 grants the existing service accounts access to the plan functions. Restart both services after migrating. Use -SetupPlatform only when provisioning the platform role for the first time. The venue runtime has no platform grants. For new installations create the runtime role after applying the migrations.

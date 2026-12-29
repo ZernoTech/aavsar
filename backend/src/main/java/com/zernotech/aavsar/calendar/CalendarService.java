@@ -37,18 +37,20 @@ class CalendarService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     }
 
-    private List<UUID> lockActiveSpaces(Request input) {
+    private UUID[] lockActiveSpaces(Request input) {
         validate(input.start(), input.end());
-        // Lock active spaces in a stable order, including when selections arrive in reverse order.
-        var sorted = input.spaces().stream().sorted().toList();
-        for (UUID id : sorted)
-            if (db.queryForList("select id from halls where id=? and active for share", id).isEmpty())
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        return sorted;
+        // Lock all visible halls in database order in one round trip. Never accept
+        // a partial selection if any hall was archived or belongs to another owner.
+        var ids = input.spaces().toArray(UUID[]::new);
+        var locked = db.queryForList("""
+            select id from halls where active and id=any(?::uuid[]) order by id for share
+            """, UUID.class, (Object) ids);
+        if (locked.size() != ids.length) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return locked.toArray(UUID[]::new);
     }
 
-    private List<Map<String, Object>> events(LocalDateTime start, LocalDateTime end) {
-        return db.queryForList("""
+    private List<Map<String, Object>> events(LocalDateTime start, LocalDateTime end, UUID[] selected) {
+        String sql = """
             select b.id,b.enquiry_id,b.stage,b.event_name,b.guests,c.name as customer,s.hall_id,
                    to_char(b.starts,'YYYY-MM-DD"T"HH24:MI') as starts,
                    to_char(b.ends,'YYYY-MM-DD"T"HH24:MI') as ends
@@ -56,21 +58,21 @@ class CalendarService {
             join enquiries e on e.id=b.enquiry_id join customers c on c.id=e.customer_id
             where not s.released and b.cancelled_at is null
               and tsrange(s.starts,s.ends,'[)') && tsrange(?,?,'[)')
-            order by b.starts,b.id,s.hall_id
-            """, start, end);
+            """;
+        String order = " order by b.starts,b.id,s.hall_id";
+        if (selected == null) return db.queryForList(sql + order, start, end);
+        return db.queryForList(sql + " and s.hall_id=any(?::uuid[])" + order, start, end, selected);
     }
 
     public List<Map<String, Object>> calendar(Principal principal, LocalDateTime start, LocalDateTime end) {
         access.authorize(principal);
         validate(start, end);
-        return events(start, end);
+        return events(start, end, null);
     }
 
     public List<Map<String, Object>> check(Principal principal, Request input) {
         access.authorize(principal);
-        lockActiveSpaces(input);
-        return events(input.start(), input.end()).stream()
-                .filter(row -> input.spaces().contains(row.get("hall_id"))).toList();
+        return events(input.start(), input.end(), lockActiveSpaces(input));
     }
 
     public Map<String, UUID> confirm(Principal principal, UUID enquiry, Request input) {
@@ -93,7 +95,7 @@ class CalendarService {
         }
     }
 
-    private Map<String, UUID> createBooking(UUID enquiry, Request input, List<UUID> selected) {
+    private Map<String, UUID> createBooking(UUID enquiry, Request input, UUID[] selected) {
         var ids = db.queryForList("""
             insert into bookings(enquiry_id,event_name,guests,starts,ends)
             select id,event_name,guests,?,? from enquiries where id=? and status <> 'Closed' for update
@@ -102,9 +104,10 @@ class CalendarService {
         if (ids.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         UUID id = ids.getFirst();
         db.update("insert into booking_history(booking_id,stage) values (?,'Confirmed')", id);
-        for (UUID space : selected)
-            db.update("insert into booking_spaces(booking_id,hall_id,starts,ends) values (?,?,?,?)",
-                    id, space, input.start(), input.end());
+        db.update("""
+            insert into booking_spaces(booking_id,hall_id,starts,ends)
+            select ?,hall_id,?,? from unnest(?::uuid[]) as selected(hall_id) order by hall_id
+            """, id, input.start(), input.end(), selected);
         db.update("update enquiries set follow_up=null where id=?", enquiry);
         return Map.of("id", id);
     }

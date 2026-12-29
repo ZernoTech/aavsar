@@ -21,6 +21,36 @@ test.beforeEach(async ({ page }) => {
   }));
 });
 
+test("Reports load on demand and a missing screen leaves navigation usable", async ({ page }) => {
+  await page.route("**/api/auth/me", route =>
+    route.fulfill({ json: owner("one", "First Palace") }));
+  let attempts = 0;
+  // Match both the development module and the hashed production asset.
+  await page.route(/\/(src\/reports\.tsx|assets\/reports-[\w-]+\.js)(\?.*)?$/, route => {
+    attempts++;
+    return attempts === 1 ? route.abort() : route.continue();
+  });
+  await page.goto("/");
+  const heading = page.getByRole("heading", { name: "First Palace" });
+  await expect(heading).toBeVisible();
+  expect(attempts).toBe(0);
+  const nav = page.getByRole("navigation");
+  await nav.getByText("Reports").click();
+  await expect(page.getByRole("alert")).toContainText("Could not load this screen");
+  await nav.getByText("Overview").click();
+  await expect(heading).toBeVisible();
+  await nav.getByText("Reports").click();
+  await page.getByRole("button", { name: "Reload Aavsar" }).click();
+  await expect(heading).toBeVisible();
+  await page.route("**/api/bookings/reports?*", route => route.fulfill({
+    json: { days: 30, trend: [], costs: [], conversion: [], events: [],
+      totals: [], collections: [], spaces: [], inventory: [], team: [] },
+  }));
+  await nav.getByText("Reports").click();
+  await expect(page.getByText("No events overlap these dates.")).toBeVisible();
+  expect(attempts).toBe(2);
+});
+
 test("Changing businesses on focus resets navigation and customer data", async ({ page }) => {
   let profile = owner("one", "First Palace");
   await page.route("**/api/auth/me", route => route.fulfill({ json: profile }));

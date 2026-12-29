@@ -75,7 +75,7 @@ class OwnerSecurity {
         var staffAccess = subscribed(subscriptions, "STAFF");
         return http.authorizeHttpRequests(a -> a
                 .requestMatchers("/api/calendar/**", "/api/quotes/**", "/api/payments/**", "/api/bookings/**").access(ownerAccess)
-                .requestMatchers("/api/health", "/owner.html", "/api/auth/csrf",
+                .requestMatchers("/owner.html", "/aavsar-logo.webp", "/api/auth/csrf",
                         "/api/auth/register", "/api/auth/verify", "/api/auth/activate", "/error").permitAll()
                 .requestMatchers("/api/auth/activate-staff").permitAll()
                 .requestMatchers("/api/auth/forgot", "/api/auth/reset").permitAll()

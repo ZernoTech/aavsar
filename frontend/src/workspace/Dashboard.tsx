@@ -4,18 +4,21 @@ import {
   ContactRound, LayoutDashboard, LogOut, ReceiptText, ShieldCheck, UsersRound,
 } from "lucide-react";
 import { Brand } from "../Brand";
-import { Bookings } from "../bookings";
-import { Calendar } from "../calendar";
-import { Contacts } from "../contacts";
-import { Expenses } from "../expenses";
-import { Inventory } from "../inventoryPanel";
-import { Reports } from "../reports";
-import { Security } from "../security";
-import { Staff } from "../staff";
-import { Venues, useInventory } from "../venues";
-import { Account } from "./Account";
+import { useInventory } from "./VenueSummary";
+import { lazyScreen, Screen } from "./Screen";
 import { Overview } from "./Overview";
 import type { OwnerWorkspaceProps } from "./owner";
+
+const Venues = lazyScreen(() => import("../venues").then(m => m.Venues));
+const Contacts = lazyScreen(() => import("../contacts").then(m => m.Contacts));
+const Calendar = lazyScreen(() => import("../calendar").then(m => m.Calendar));
+const Bookings = lazyScreen(() => import("../bookings").then(m => m.Bookings));
+const Inventory = lazyScreen(() => import("../inventoryPanel").then(m => m.Inventory));
+const Staff = lazyScreen(() => import("../staff").then(m => m.Staff));
+const Reports = lazyScreen(() => import("../reports").then(m => m.Reports));
+const Expenses = lazyScreen(() => import("../expenses").then(m => m.Expenses));
+const Security = lazyScreen(() => import("../security").then(m => m.Security));
+const Account = lazyScreen(() => import("./Account").then(m => m.Account));
 
 const pages = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -100,54 +103,56 @@ export function Dashboard({ owner, logout, refresh }: OwnerWorkspaceProps) {
             </div>
           )}
           {message && <p role="status">{message}</p>}
-          {page === "overview" && (
-            <Overview
-              owner={owner}
-              data={data}
-              error={error}
-              newBooking={newBooking}
-              openVenues={() => navigate({ page: "venues" })}
-              openReports={openReports}
-              openAccount={openAccount}
-            />
-          )}
-          {page === "venues" &&
-            (data ? (
-              <Venues data={data} owner={owner} refresh={reload} />
-            ) : (
-              !error && <p>Loading venues…</p>
-            ))}
-          {page === "customers" && (
-            <Contacts
-              starting={route.starting}
-              inventory={data}
-              schedule={enquiryId => navigate({ page: "calendar", enquiryId })}
-            />
-          )}
-          {page === "calendar" && data && (
-            <Calendar
-              inventory={data}
-              initial={route.enquiryId ?? ""}
-              view={viewBooking}
-              newBooking={newBooking}
-            />
-          )}
-          {page === "bookings" && (
-            <Bookings
-              newBooking={newBooking}
-              staffPage={openStaff}
-              initialId={route.bookingId ?? ""}
-              calendar={() => navigate({ page: "calendar" })}
-            />
-          )}
-          {page === "inventory" && <Inventory business={owner.name} view={viewBooking} />}
-          {page === "staff" && (
-            <Staff security={() => navigate({ page: "security" })} view={viewBooking} />
-          )}
-          {page === "reports" && <Reports business={owner.name} view={viewBooking} />}
-          {page === "expenses" && <Expenses reports={openReports} />}
-          {page === "security" && <Security email={owner.email} staff={openStaff} />}
-          {page === "account" && <Account owner={owner} refresh={refresh} logout={signOut} />}
+          <Screen key={page}>
+            {page === "overview" && (
+              <Overview
+                owner={owner}
+                data={data}
+                error={error}
+                newBooking={newBooking}
+                openVenues={() => navigate({ page: "venues" })}
+                openReports={openReports}
+                openAccount={openAccount}
+              />
+            )}
+            {page === "venues" &&
+              (data ? (
+                <Venues data={data} owner={owner} refresh={reload} />
+              ) : (
+                !error && <p>Loading venues…</p>
+              ))}
+            {page === "customers" && (
+              <Contacts
+                starting={route.starting}
+                inventory={data}
+                schedule={enquiryId => navigate({ page: "calendar", enquiryId })}
+              />
+            )}
+            {page === "calendar" && data && (
+              <Calendar
+                inventory={data}
+                initial={route.enquiryId ?? ""}
+                view={viewBooking}
+                newBooking={newBooking}
+              />
+            )}
+            {page === "bookings" && (
+              <Bookings
+                newBooking={newBooking}
+                staffPage={openStaff}
+                initialId={route.bookingId ?? ""}
+                calendar={() => navigate({ page: "calendar" })}
+              />
+            )}
+            {page === "inventory" && <Inventory business={owner.name} view={viewBooking} />}
+            {page === "staff" && (
+              <Staff security={() => navigate({ page: "security" })} view={viewBooking} />
+            )}
+            {page === "reports" && <Reports business={owner.name} view={viewBooking} />}
+            {page === "expenses" && <Expenses reports={openReports} />}
+            {page === "security" && <Security email={owner.email} staff={openStaff} />}
+            {page === "account" && <Account owner={owner} refresh={refresh} logout={signOut} />}
+          </Screen>
         </div>
       </main>
     </div>

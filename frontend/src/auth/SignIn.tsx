@@ -59,7 +59,7 @@ export function SignIn({ refresh }: { refresh: () => Promise<void> }) {
           </h1>
           <p>Bring your venue details and team together.</p>
         </div>
-        <img src="/palace.svg" alt="" />
+        <img className="coverArt" src="/palace.svg" alt="" />
       </div>
       <section>
         <div className="card signin">

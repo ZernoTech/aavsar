@@ -1,6 +1,7 @@
 import { ArrowRight, CalendarDays, Sparkles } from "lucide-react";
-import { BusinessSummary } from "../analytics";
-import { VenueSummary, type Inventory } from "../venues";
+import { BusinessSummary } from "./BusinessSummary";
+import { VenueSummary } from "./VenueSummary";
+import type { Inventory } from "../venues/model";
 import { displayDate, type Owner } from "./owner";
 
 type OverviewProps = {

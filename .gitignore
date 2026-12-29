@@ -1,0 +1,7 @@
+# Database archives, private recovery workspaces and Windows credentials
+*.avb
+*.dump
+*.dpapi
+*.backup
+Backups/
+recovered-*/

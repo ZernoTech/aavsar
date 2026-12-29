@@ -7,6 +7,7 @@ import java.time.YearMonth;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Called inside the owner's tenant-scoped booking transaction. */
@@ -42,12 +43,8 @@ final class OperatingCosts {
             e.amount(),e.first(),e.frequency().name(),e.last());
     }
 
-    static Map<String,Object> report(JdbcTemplate db, ReportPeriod period, boolean detail) {
-        LocalDate from = period.from();
-        LocalDate to = period.to();
+    static Map<String,Object> report(JdbcTemplate db, ReportPeriod period) {
         Map<String,Totals> totals=new TreeMap<>();
-        List<Occurrence> rows=new ArrayList<>();
-        Map<String,Map<String,BigDecimal>> categories=new TreeMap<>();
         db.query("""
             select q.currency,sum(q.offered_total) as sales,coalesce(sum(b.direct_cost),0) as direct,
                    count(*) filter(where b.direct_cost is null) as missing
@@ -60,11 +57,33 @@ final class OperatingCosts {
                 t.direct=r.getBigDecimal("direct");
                 t.missing=r.getInt("missing");
             }, period.start(), period.endExclusive());
+        return withOverhead(db, period, totals, true);
+    }
+
+    // The full booking report has already loaded the closed sales in this period.
+    static Map<String,Object> summary(JdbcTemplate db, ReportPeriod period, List<Map<String,Object>> costs) {
+        Map<String,Totals> totals = new TreeMap<>();
+        for (var cost : costs) {
+            var t = totals.computeIfAbsent((String) cost.get("currency"), key -> new Totals());
+            t.sales = t.sales.add((BigDecimal) cost.get("sales"));
+            var direct = (BigDecimal) cost.get("direct_cost");
+            if (direct == null) t.missing++;
+            else t.direct = t.direct.add(direct);
+        }
+        return withOverhead(db, period, totals, false);
+    }
+
+    private static Map<String,Object> withOverhead(JdbcTemplate db, ReportPeriod period,
+                                                   Map<String,Totals> totals, boolean detail) {
+        LocalDate from = period.from();
+        LocalDate to = period.to();
+        List<Occurrence> rows=new ArrayList<>();
+        Map<String,Map<String,BigDecimal>> categories=new TreeMap<>();
         db.query("""
             select * from operating_expenses where first_date<=? and (last_date is null or last_date>=?)
             and (stop_before is null or stop_before>?) and (frequency<>'Once' or first_date>=?)
             order by first_date,id
-            """,r->{
+            """, (RowCallbackHandler) r -> {
                 LocalDate first=r.getObject("first_date",LocalDate.class);
                 LocalDate last=r.getObject("last_date",LocalDate.class);
                 LocalDate stop=r.getObject("stop_before",LocalDate.class);
