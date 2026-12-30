@@ -19,7 +19,8 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          mvn -B -ntp -Dtest=DeploymentGuardTests,HostedDatabaseCheckTests,HostedInstanceLockTests,AuthenticationLimitsTests,OwnerMailTests,OwnerPasswordTests,WorkspaceSessionsTests package
+          export MAVEN_USER_HOME="$RUNNER_TEMP/aavsar-maven"
+          sh ./mvnw -B -ntp -Dtest=DeploymentGuardTests,HostedDatabaseCheckTests,HostedInstanceLockTests,AuthenticationLimitsTests,OwnerMailTests,OwnerPasswordTests,WorkspaceSessionsTests package
           jar tf target/aavsar-0.0.1-SNAPSHOT.jar > "$RUNNER_TEMP/jar-entries"
           if grep -Eq 'aavsar-rehearsal-only|\.(p12|pem|key)$' "$RUNNER_TEMP/jar-entries"; then exit 1; fi
       - name: Verify the web build and public lockfile

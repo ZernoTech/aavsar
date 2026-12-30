@@ -8,6 +8,10 @@ if ($BackupOnly -and ($PerformanceOnly -or $ConcurrentOnly)) { throw 'Run the ba
 if ($PerformanceOnly -and $ConcurrentOnly) { throw 'Choose one performance suite per run.' }
 if ($ProfileSql -and !$PerformanceOnly) { throw 'Use -ProfileSql with -PerformanceOnly.' }
 if (($Extended -or $PoolSize) -and !$ConcurrentOnly) { throw 'Use -Extended or -PoolSize with -ConcurrentOnly.' }
+if ($MyInvocation.InvocationName -eq '.') { throw 'Run the test launcher in a separate process.' }
+Get-ChildItem Env: | Where-Object {
+    $_.Name -match '^(PG|DB_|SPRING_|SERVER_|MANAGEMENT_|ZERNO_|AAVSAR_|FLYWAY_|LOGGING_|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS)'
+} | ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" }
 Set-Location "$PSScriptRoot\.."
 $PostgresBin = (Resolve-Path -LiteralPath $PostgresBin).Path
 foreach ($program in 'postgres','psql','pg_ctl','initdb','createdb','pg_dump','pg_restore') {
@@ -39,6 +43,24 @@ $started = $false
 function Assert-Step([string]$step) {
     if ($LASTEXITCODE -ne 0) { throw "$step failed ($LASTEXITCODE)" }
 }
+function Assert-SchemaRefused([string]$role, [string]$case, [string]$change, [string]$expected) {
+    # Edit only this transaction in the disposable cluster. Disconnect rolls it back on error.
+    $sql = Get-Content -Raw -LiteralPath "$PSScriptRoot\create-$role.sql"
+    $sql = $sql.Replace('BEGIN;', "BEGIN; $change").Replace("\password aavsar_$role", 'SELECT 1/0;')
+    Push-Location -LiteralPath $PSScriptRoot
+    try {
+        $ErrorActionPreference = 'Continue'
+        $output = $sql | psql.exe -Xqw -v ON_ERROR_STOP=1 2>&1
+        $exitCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($exitCode -ne 3 -or !($output -join ' ').Contains($expected)) {
+            throw "Expected $role preflight refusal for $case."
+        }
+        $count = psql.exe -XAtw -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('aavsar_runtime','aavsar_platform')"
+        if ($LASTEXITCODE -or $count -ne '0') { throw 'Unexpected role after failed setup.' }
+        Write-Host "Schema refusal passed for $role ($case)."
+    } finally { Pop-Location }
+}
 try {
     Set-Content -LiteralPath "$root\init" -Value $env:PGPASSWORD -Encoding ascii
     initdb.exe -N -D "$root\data" -U postgres -A scram-sha-256 --pwfile="$root\init" -E UTF8 --locale=C | Out-Null
@@ -53,18 +75,41 @@ try {
     $started = $true
     createdb.exe aavsar_db
     Assert-Step 'Create fixture database'
-    $scripts = Get-ChildItem src/main/resources/db/migration/V*.sql | Sort-Object { [int]$_.Name.Split('_')[0].Substring(1) }
-    foreach ($file in $scripts) {
-        psql.exe -Xq -1 -v ON_ERROR_STOP=1 -f $file.FullName
-        Assert-Step $file.Name
+    $data = psql.exe -XAtw -c 'SHOW data_directory'
+    if ($LASTEXITCODE -or !$data -or [IO.Path]::GetFullPath($data) -ne "$root\data") {
+        throw 'Unexpected fixture PostgreSQL directory.'
     }
+    Assert-SchemaRefused 'runtime' 'no history' '' 'Missing Aavsar Flyway history'
+    # Use the same migration path as staging. Never synthesize a successful history.
+    $env:SPRING_PROFILES_ACTIVE = 'migration'
+    $env:SPRING_FLYWAY_ENABLED = 'true'
+    $env:SPRING_DATASOURCE_USERNAME = 'postgres'
+    $env:SPRING_DATASOURCE_PASSWORD = $env:PGPASSWORD
+    try {
+        .\mvnw.cmd -o -q '-Dtest=AavsarApplicationTests' test
+        Assert-Step 'Migrate the fixture with Flyway'
+    } finally {
+        $env:SPRING_FLYWAY_ENABLED = 'false'
+        $env:SPRING_DATASOURCE_PASSWORD = $env:DB_PASSWORD
+        Remove-Item Env:SPRING_DATASOURCE_USERNAME,Env:SPRING_PROFILES_ACTIVE
+    }
+    $reason = 'Unexpected Aavsar schema'
+    Assert-SchemaRefused 'runtime' 'previous version' "DELETE FROM public.flyway_schema_history WHERE version='37';" $reason
+    Assert-SchemaRefused 'platform' 'missing version' "DELETE FROM public.flyway_schema_history WHERE version='32';" $reason
+    Assert-SchemaRefused 'runtime' 'failed migration' "UPDATE public.flyway_schema_history SET success=false WHERE version='36';" $reason
+    Assert-SchemaRefused 'platform' 'different release' "UPDATE public.flyway_schema_history SET version='38' WHERE version='37';" $reason
+    Assert-SchemaRefused 'runtime' 'missing object' 'ALTER TABLE public.owner_auth_history RENAME TO hidden_for_test;' $reason
     foreach ($role in 'platform','runtime') {
         $sql = Get-Content "scripts/create-$role.sql" -Raw
         $prompt = "\password aavsar_$role"
         if (!$sql.Contains($prompt)) { throw "Missing test role setup for $role" }
-        $sql.Replace($prompt, "ALTER ROLE aavsar_$role PASSWORD '$env:DB_PASSWORD';") | psql.exe -Xq -w -v ON_ERROR_STOP=1
+        Push-Location -LiteralPath $PSScriptRoot
+        try {
+            $sql.Replace($prompt, "ALTER ROLE aavsar_$role PASSWORD '$env:DB_PASSWORD';") | psql.exe -Xq -w -v ON_ERROR_STOP=1
+        } finally { Pop-Location }
         Assert-Step "Create $role role"
     }
+    Write-Host 'Successful Flyway revision accepted for both roles.'
     $fixture = (Get-Content src/test/sql/tenant_isolation.sql -Raw) -split 'SET LOCAL ROLE'
     if ($fixture.Count -lt 2) { throw 'Missing tenant fixture boundary' }
     ($fixture[0] + "UPDATE tenants SET renewal_requested_at=now() WHERE name='Rose Hall'; COMMIT;") | psql.exe -Xq -w -v ON_ERROR_STOP=1

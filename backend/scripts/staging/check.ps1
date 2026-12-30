@@ -79,7 +79,11 @@ try {
         $prompt = "\password aavsar_$role"
         if (!$sql.Contains($prompt)) { throw "Missing $role password step." }
         $secret = if ($role -eq 'runtime') { $runtime } else { $platform }
-        $sql.Replace($prompt, "ALTER ROLE aavsar_$role PASSWORD '$secret';") | & "$tools\psql.exe" -Xqw -v ON_ERROR_STOP=1 | Out-Null
+        # psql resolves \ir relative to the working directory for piped scripts.
+        Push-Location -LiteralPath "$backend\scripts"
+        try {
+            $sql.Replace($prompt, "ALTER ROLE aavsar_$role PASSWORD '$secret';") | & "$tools\psql.exe" -Xqw -v ON_ERROR_STOP=1 | Out-Null
+        } finally { Pop-Location }
         if ($LASTEXITCODE) { throw "Staging role setup failed for $role." }
     }
     New-BackupLogin $env:PGPORT $admin $backup

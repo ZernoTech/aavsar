@@ -1,12 +1,7 @@
--- Run once with psql as the local administrator after all migrations (currently V37).
+-- Run once with psql -f as the local administrator after Flyway migrations.
 \set ON_ERROR_STOP on
 BEGIN;
-DO $$
-BEGIN
-    IF current_database() <> 'aavsar_db' THEN
-        RAISE EXCEPTION 'Expected aavsar_db';
-    END IF;
-END $$;
+\ir check-role-schema.sql
 
 -- Fail if the cluster already has a role with this name.
 CREATE ROLE aavsar_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE

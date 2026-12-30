@@ -62,6 +62,8 @@ git status -sb
 
 All commands below start at the repository root unless a directory change is shown. Open each additional terminal in that root. The bundled Maven wrapper uses offline mode in the local scripts, so populate the Maven cache on the first installation.
 
+The wrapper checks new Maven 3.10.0 ZIP downloads against the SHA-256 in `backend/.mvn/wrapper/maven-wrapper.properties`. It reuses an existing installation without rechecking it. Use a fresh `MAVEN_USER_HOME` for release verification and install `unzip` on Unix so the wrapper uses the pinned ZIP. See [local security checks](docs/SECURITY_AUDIT.md#low-priority-fixes) for the offline regression.
+
 ```powershell
 Push-Location backend
 .\mvnw.cmd -DskipTests package
@@ -89,7 +91,7 @@ psql -h 127.0.0.1 -U postgres -d aavsar_db -c "SELECT version, description, succ
 
 ### 3. Provision the restricted login once
 
-On a fresh cluster, run the script after migrations. It creates `aavsar_runtime` and prompts twice for a new password. Store that password securely. The script intentionally fails if the role already exists.
+On a fresh cluster, complete Flyway migrations V1 through V37 before creating either service role. Keep `check-role-schema.sql` beside both setup scripts and run them with `psql -X -f`. Setup stops before creating a login if the database, migration history or required objects do not match. Resolve any mismatch using the reviewed migrations and matching scripts. Never edit history to force a match. The runtime script prompts twice for a new password. Store it securely. An existing role still causes setup to stop.
 
 ```powershell
 psql -X -h 127.0.0.1 -U postgres -d aavsar_db -f .\backend\scripts\create-runtime.sql

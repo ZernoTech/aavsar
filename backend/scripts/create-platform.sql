@@ -1,5 +1,6 @@
 \set ON_ERROR_STOP on
 BEGIN;
+\ir check-role-schema.sql
 CREATE ROLE aavsar_platform LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
 GRANT CONNECT ON DATABASE aavsar_db TO aavsar_platform;
 GRANT USAGE ON SCHEMA public TO aavsar_platform;
