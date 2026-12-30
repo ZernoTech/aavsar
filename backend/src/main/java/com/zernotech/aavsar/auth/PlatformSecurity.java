@@ -1,5 +1,6 @@
 package com.zernotech.aavsar.auth;
 
+import com.zernotech.aavsar.DeploymentGuard;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -29,16 +30,21 @@ class PlatformSecurity {
     @Bean
     InMemoryUserDetailsManager operator(Environment env) {
         String secret = env.getRequiredProperty("ZERNO_SECRET");
-        boolean localLogin = "true".equals(env.getProperty("ZERNO_LOCAL_LOGIN"))
+        boolean localLogin = DeploymentGuard.local(env) && "true".equals(env.getProperty("ZERNO_LOCAL_LOGIN"))
                 && "127.0.0.1".equals(env.getProperty("server.address"));
         if (secret.isBlank() || secret.length() < (localLogin ? 8 : 24)) throw new IllegalStateException("Set a strong platform secret");
         var encoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
-        return new InMemoryUserDetailsManager(User.withUsername("zerno")
+        String name = DeploymentGuard.local(env) ? "zerno" : env.getRequiredProperty("ZERNO_OPERATOR");
+        return new InMemoryUserDetailsManager(User.withUsername(name)
                 .password("{pbkdf2@SpringSecurity_v5_8}" + encoder.encode(secret)).roles("PLATFORM").build());
     }
 
     @Bean
-    SecurityFilterChain platformSecurityFilterChain(HttpSecurity http, AuthenticationLimits limits) throws Exception {
+    SecurityFilterChain platformSecurityFilterChain(HttpSecurity http, AuthenticationLimits limits, Environment env) throws Exception {
+        if (!DeploymentGuard.local(env)) {
+            http.addFilterBefore(new OperatorCertificateFilter(env.getRequiredProperty("ZERNO_OPERATOR_CERT_SHA256")),
+                    org.springframework.security.web.context.SecurityContextHolderFilter.class);
+        }
         http.addFilterBefore(limits.passwordFilter("/login", true),
             org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class);
         var success = new org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler("/platform.html");

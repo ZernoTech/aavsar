@@ -7,7 +7,9 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class AavsarApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(AavsarApplication.class, args);
+		var application = new SpringApplication(AavsarApplication.class);
+		application.addInitializers(context -> DeploymentGuard.validate(context.getEnvironment()));
+		application.run(args);
 		System.out.println("Aavsar Application Started Successfully");
 	}
 

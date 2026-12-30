@@ -253,6 +253,38 @@ class ConcurrentWorkspaceTests {
         System.out.println("LOAD all sessions verified second-day conflict, midnight release and tenant isolation");
     }
 
+    // Two independent sessions in each tenant, opposite hall order, fresh leads
+    // each round. Verify committed state as well as the HTTP responses.
+    private void multiSpaceRace(List<Owner> users, JdbcTemplate fixtures, LocalDate day) throws Exception {
+        var leads = new HashMap<String, UUID>();
+        fixtures.query("select event_name,id from enquiries where start_date=?", rs -> {
+            leads.put(rs.getString(1), rs.getObject(2, UUID.class));
+        }, day);
+        var second = fixtures.queryForList("select id from halls where name='Room 2' order by tenant_id", UUID.class);
+        var codes = together(users, user -> {
+            UUID other = second.get(user.index % 2);
+            var spaces = user.index < 2 ? List.of(user.hall, other) : List.of(other, user.hall);
+            var body = json.writeValueAsString(Map.of("start", day + "T10:00",
+                    "end", day.plusDays(1) + "T12:00", "spaces", spaces));
+            return user.request("/calendar/confirm/" + leads.get("load" + user.index + "@example.test"), body)
+                .statusCode();
+        });
+        for (int i = 0; i < 2; i++) {
+            assertEquals(List.of(201,409), java.util.stream.Stream.of(codes.get(i), codes.get(i + 2)).sorted().toList());
+            var halls = fixtures.queryForList("""
+                select s.hall_id from bookings b join booking_spaces s on s.booking_id=b.id
+                where b.starts=? and b.tenant_id=(select tenant_id from halls where id=?)
+                """, UUID.class, day.atTime(10,0), users.get(i).hall);
+            assertEquals(2, halls.size());
+            assertEquals(java.util.Set.of(users.get(i).hall, second.get(i)), java.util.Set.copyOf(halls));
+        }
+        assertEquals(2, fixtures.queryForObject("select count(*) from bookings where starts=?",
+                Integer.class, day.atTime(10,0)));
+        assertEquals(2, fixtures.queryForObject("""
+            select count(*) from booking_history h join bookings b on b.id=h.booking_id where b.starts=?
+            """, Integer.class, day.atTime(10,0)));
+    }
+
     @Test
     void concurrentOwnerJourneys() throws Exception {
         var fixtures = new JdbcTemplate(new DriverManagerDataSource(System.getenv("DB_URL"),
@@ -273,6 +305,10 @@ class ConcurrentWorkspaceTests {
                 user.login(password);
             }
             for (var action : Action.values()) users.getFirst().read(action);
+            for (int offset = 0; offset <= 9; offset += 3) {
+                multiSpaceRace(users.subList(0, 4), fixtures, LocalDate.of(2029,6,12).plusDays(offset));
+            }
+            System.out.println("LOAD race four two-hall rounds verified one winner per tenant and no partial writes");
             var april = LocalDate.of(2029, 4, 12);
             if (count == 50) {
                 measure(users.subList(0, 25));

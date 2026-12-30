@@ -1,6 +1,7 @@
-param([string]$Root)
+param([string]$Root, [string]$PostgresBin)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\operations.ps1"
+if ($PostgresBin) { $tools = (Resolve-Path -LiteralPath $PostgresBin).Path }
 if (!$env:PGPORT -or $env:PGPORT -eq '5432' -or $Root -notmatch '\\qa-[a-f0-9]{32}$') { throw 'Expected disposable QA cluster' }
 $originalAppData = $env:LOCALAPPDATA
 try {

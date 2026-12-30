@@ -1,13 +1,20 @@
 # Run from a dedicated PowerShell process. Never point fixture tests at the development database.
 param([switch]$PerformanceOnly, [switch]$ConcurrentOnly, [switch]$ProfileSql, [switch]$BackupOnly,
-      [switch]$Extended, [ValidateRange(1,32)][int]$PoolSize)
+      [switch]$Extended, [switch]$HostedOnly, [ValidateRange(1,32)][int]$PoolSize,
+      [string]$PostgresBin = "$env:ProgramFiles\PostgreSQL\16\bin")
 $ErrorActionPreference = 'Stop'
+if ($HostedOnly -and ($PerformanceOnly -or $ConcurrentOnly -or $BackupOnly)) { throw 'Run the hosted JAR test separately.' }
 if ($BackupOnly -and ($PerformanceOnly -or $ConcurrentOnly)) { throw 'Run the backup drill separately.' }
 if ($PerformanceOnly -and $ConcurrentOnly) { throw 'Choose one performance suite per run.' }
 if ($ProfileSql -and !$PerformanceOnly) { throw 'Use -ProfileSql with -PerformanceOnly.' }
 if (($Extended -or $PoolSize) -and !$ConcurrentOnly) { throw 'Use -Extended or -PoolSize with -ConcurrentOnly.' }
 Set-Location "$PSScriptRoot\.."
-$env:Path = "$env:ProgramFiles\PostgreSQL\16\bin;$env:Path"
+$PostgresBin = (Resolve-Path -LiteralPath $PostgresBin).Path
+foreach ($program in 'postgres','psql','pg_ctl','initdb','createdb','pg_dump','pg_restore') {
+    if (!(Test-Path -LiteralPath "$PostgresBin\$program.exe" -PathType Leaf)) { throw "Missing fixture tool $program." }
+}
+$env:Path = "$PostgresBin;$env:Path"
+$env:AAVSAR_DEPLOYMENT = 'local'
 $env:PGHOST = '127.0.0.1'
 $env:PGHOSTADDR = '127.0.0.1'
 $env:PGUSER = 'postgres'
@@ -63,13 +70,23 @@ try {
     ($fixture[0] + "UPDATE tenants SET renewal_requested_at=now() WHERE name='Rose Hall'; COMMIT;") | psql.exe -Xq -w -v ON_ERROR_STOP=1
     Assert-Step 'Seed sample businesses'
 
+    if ($HostedOnly) {
+        .\mvnw.cmd -o -B '-DskipTests' package
+        Assert-Step 'Package the release JAR'
+        $env:AAVSAR_HOSTED_CHECK = 'true'
+        $env:AAVSAR_HOSTED_ROOT = $root
+        .\mvnw.cmd -o -B '-Dtest=HostedServiceTests' test
+        Assert-Step 'Test the release JAR on loopback'
+        return
+    }
+
     if ($PerformanceOnly -or $ConcurrentOnly -or $BackupOnly) {
         psql.exe -Xq -w -1 -v ON_ERROR_STOP=1 -f src/test/sql/report_load.sql
         Assert-Step 'Seed performance fixtures'
         if ($BackupOnly) {
             psql.exe -Xq -w -v ON_ERROR_STOP=1 -c 'REVOKE ALL ON ALL TABLES IN SCHEMA public FROM aavsar_test_reader; REVOKE USAGE ON SCHEMA public FROM aavsar_test_reader;'
             Assert-Step 'Exclude test grants from the restore'
-            & "$PSScriptRoot\backup\test-backup.ps1" -Root $root
+            & "$PSScriptRoot\backup\test-backup.ps1" -Root $root -PostgresBin $PostgresBin
             return
         }
         $env:SPRING_PROFILES_ACTIVE = 'runtime'
@@ -113,7 +130,7 @@ ORDER BY total_exec_time DESC LIMIT 18;
     $env:SPRING_DATASOURCE_USERNAME = 'aavsar_runtime'
     $env:AAVSAR_PLATFORM_FIXTURES = 'false'
     $env:AAVSAR_TEST_FIXTURES = 'true'
-    .\mvnw.cmd '-Dtest=!PlatformTests' test
+    .\mvnw.cmd '-Dtest=!PlatformTests,!HostedServiceTests' test
     Assert-Step 'Runtime tests'
     if ($platformResult -ne 0) { throw 'Platform tests failed' }
 } finally {

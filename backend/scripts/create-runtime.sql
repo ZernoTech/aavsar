@@ -1,4 +1,4 @@
--- Run once with psql as the local administrator after V24.
+-- Run once with psql as the local administrator after all migrations (currently V37).
 \set ON_ERROR_STOP on
 BEGIN;
 DO $$
