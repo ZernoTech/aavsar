@@ -31,7 +31,21 @@ Older backups keep their original passphrases. Keep previous password manager en
 3. The tool copies only the latest verified encrypted archive to OneDrive under **ZERNO Technologies → Aavsar → Database Backups**. It compares the local copy with the verified file. Future regular backups also copy there. Earlier files, Windows settings, lock files and recovery workspaces stay local.
 4. Sign in to OneDrive on the web and confirm the exact filename appears. A local file check cannot confirm the cloud upload. Download a copy and rehearse recovery on an isolated host. Review the folder after the next scheduled backup too.
 5. Check **1** for configuration status. A change to the linked account, folder or recovery setting pauses copies. Check the destination before repeating **3** and **7**. If copying fails after a local backup succeeds, the verified local archive remains available. Run **2** to retry with a fresh backup after correcting the problem.
-6. Press **8** to stop future copies. Existing cloud files remain until you remove them. Monitor storage and manage retention separately. OneDrive sync can propagate deletions, so keep a separate offline or immutable copy for disaster recovery.
+6. Press **8** to stop future copies and automatic OneDrive cleanup. Existing cloud files stay in place. OneDrive sync can propagate deletions, so keep a separate offline or immutable copy for disaster recovery.
+
+## Automatic OneDrive retention
+
+Automatic cleanup starts **off**. It follows the local policy of keeping 30 days and at least the newest seven verified archives. The local and OneDrive folders are managed separately. Deletions in the sync folder propagate to OneDrive online and other synced devices.
+
+1. Confirm a recent backup appears on OneDrive online and that you can restore a downloaded copy. Use **Aavsar Backup.cmd** under the same Windows account as the task.
+2. Press **P**. Review the exact folder, matching files and any entries marked **Would remove**. This preview never deletes a file. Checking hashes can download online-only files.
+3. Reopen the menu and press **R**. Review the preview again. Type **RETAIN** and press Enter to enable future cleanup. Enter alone cancels. Setup does not delete existing copies.
+4. Press **1** to check configuration. Run **2** for a new backup or wait for the normal daily run. After the restore checks, OneDrive sync and any enabled Healthchecks.io signal succeed, the task applies retention. Review the summary and use **P** to inspect the remaining copies.
+5. Press **X** to stop cleanup while keeping replication on. Reconnecting OneDrive with **7** also resets cleanup. Review **P** and enable it again with **R** if desired.
+
+Enrollment records the hashes of synced copies that match local archives. Later runs add newly verified copies to a Windows-protected inventory tied to that OneDrive configuration. Each candidate must have a valid original UTC filename and modification time both older than 30 days. Only synced, hash-matching archives count toward the minimum of seven. Untracked, modified, linked and unsynced files are excluded. A file with no matching local original at enrollment stays unmanaged. Disabling cleanup discards this local inventory.
+
+If a cleanup fails, check the folder and run **P** before retrying. A backup may have checked in successfully even if the subsequent cleanup failed. Review task failures and ZERNO retention alerts separately.
 
 ## ZERNO failure alerts
 
@@ -46,6 +60,7 @@ The existing daily task and menu option **2** use the same monitored backup oper
 | Database backup job failed | Check PostgreSQL, the backup login, tools, available disk space and restore checks. Keep the last known good copy. Run **2** after correcting the problem. |
 | OneDrive replication failed or sync unconfirmed | The local archive passed its restore checks. Check the linked account, quota, network, sync client and file online. Repeat **3** and **7** if the account, folder or passphrase changed. |
 | Backup completed but monitoring signal failed | The backup passed its checks, but the external monitor did not confirm receipt. Check the connection and the online check. Run **2** after correcting the issue. |
+| OneDrive backup cleanup needs attention | The verified backup succeeded. Check the OneDrive account, available storage and permissions. Press **P** to inspect the retention plan. |
 
 Each backup checks the encrypted copy and waits up to five minutes for the [Windows Cloud Files in-sync flag](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/ne-cfapi-cf_placeholder_state). A slow upload or unsupported status provider can trigger an unconfirmed-sync warning. Check the web copy separately and rehearse a download and restore. Disabling replication with **8** skips the OneDrive check.
 
@@ -108,6 +123,8 @@ $bin = "$env:ProgramFiles\PostgreSQL\16\bin"
 Production cutover is a separate operator decision. Plan a write freeze, reconcile newer records, preserve a rollback copy, rotate credentials, re-establish backups and test both services before reopening access. Before accepting hosted customers, configure off-site backups, recovery objectives, alerting and a staging rehearsal. Use PostgreSQL continuous archiving or a managed equivalent if point-in-time recovery is required.
 
 ## Developer regression drill
+
+Run `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\backend\scripts\backup\test-retention.ps1` to test enrollment, preview, guards, retirement of expired files and opt-out with a disposable directory.
 
 Use `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\backend\scripts\backup\test-alerts.ps1` for simulated failures, retry and redaction checks. It uses a temporary directory and a fake mail transport. No live services are interrupted.
 

@@ -53,21 +53,27 @@ function Get-OneDriveBinding {
     }
 }
 
-function Copy-VerifiedToOneDrive([string]$archive, $binding, [string]$expectedHash) {
+function Get-OneDriveBackupDirectory($binding, [switch]$Create) {
     $active = Get-OneDriveBinding
     if ($binding.Account -ne $active.Account -or $binding.Root -ne $active.Root -or $binding.KeyId -ne $active.KeyId) {
         throw 'OneDrive account, folder or passphrase changed. Check your settings and repeat options 3 and 7.'
     }
+    $destination = $active.Root
+    foreach ($part in '','ZERNO Technologies','Aavsar','Database Backups') {
+        if ($part) { $destination = Join-Path $destination $part }
+        if ($Create -and $part) { [IO.Directory]::CreateDirectory($destination) | Out-Null }
+        $item = Get-Item -LiteralPath $destination -Force -ErrorAction Stop
+        if (!$item.PSIsContainer -or $item.LinkType) { throw 'Linked backup folders are unsupported.' }
+    }
+    return $destination
+}
+
+function Copy-VerifiedToOneDrive([string]$archive, $binding, [string]$expectedHash) {
     $source = Get-Item -LiteralPath $archive -ErrorAction Stop
     if ($source.Name -cnotmatch $archivePattern -or $source.PSIsContainer -or
         ($source.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
         (Get-BackupHash $source.FullName) -ne $expectedHash) { throw 'Only the verified encrypted archive can be copied.' }
-    $destination = $active.Root
-    foreach ($part in 'ZERNO Technologies','Aavsar','Database Backups') {
-        $destination = Join-Path $destination $part
-        [IO.Directory]::CreateDirectory($destination) | Out-Null
-        if ((Get-Item -LiteralPath $destination -Force).LinkType) { throw 'Linked backup folders are unsupported.' }
-    }
+    $destination = Get-OneDriveBackupDirectory $binding -Create
     $target = Join-Path $destination $source.Name
     if (!(Test-Path -LiteralPath $target)) {
         $temp = Join-Path $destination ([guid]::NewGuid().ToString('N') + '.partial')
@@ -91,6 +97,7 @@ function Set-BackupOneDrive([string]$folder,[switch]$Disable) {
     try {
         $setting = "$settingsFolder\backup-onedrive.dpapi"
         if ($Disable) {
+            Disable-OneDriveRetention
             if (Test-Path -LiteralPath $setting) { Remove-Item -LiteralPath $setting }
             Write-Host 'Future OneDrive copies disabled. Existing files are unchanged.'
             return
@@ -103,12 +110,13 @@ function Set-BackupOneDrive([string]$folder,[switch]$Disable) {
         }
         Write-Host "Destination: $($binding.Root)\ZERNO Technologies\Aavsar\Database Backups"
         Write-Host 'Check that this personal OneDrive account and folder are private and approved for every business.'
-        Write-Host 'This copies the latest encrypted backup and future verified backups. Cloud copies accumulate until you remove them.'
+        Write-Host 'This copies the latest and future verified backups. Reconnecting turns off automatic cleanup.'
         if ((Read-Host 'Type ENABLE to confirm, or press Enter to cancel') -cne 'ENABLE') {
             Write-Host 'Cancelled. No settings changed.'
             return
         }
         $null = Copy-VerifiedToOneDrive $latest.FullName $binding ($proof.Split(':')[1])
+        Disable-OneDriveRetention
         Save-AavsarSetting 'backup-onedrive' ($binding | ConvertTo-Json -Compress)
         Write-Host 'OneDrive copies enabled.' -ForegroundColor Green
     } finally { $lock.Dispose() }

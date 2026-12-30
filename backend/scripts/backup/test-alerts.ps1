@@ -58,8 +58,19 @@ function Test-OneDriveInSync([string]$path) {
     if ($breakSync) { throw 'Synthetic sync wait failure' }
     return $true
 }
+$cleanup = @{ Calls=0 }
+function Invoke-OneDriveRetention($action,$folder,$target,$hash) {
+    $cleanup.Calls++
+    if ($action -ne 'Apply' -or !(Test-Path $target) -or $hash -ne (Get-BackupHash $target)) {
+        throw 'Unexpected retention handoff'
+    }
+    if ($breakCleanup) { throw 'Synthetic cleanup failure' }
+}
 function Invoke-FixtureBackup {
-    Invoke-MonitoredBackup { Invoke-AavsarArchive -Folder $folder -BackupPassword 'fake' -UseSettings }
+    Invoke-MonitoredBackup {
+        param($receipt)
+        Invoke-AavsarArchive -Folder $folder -Phrase 'fixture' -BackupPassword 'fake' -UseSettings -SyncReceipt $receipt
+    }
 }
 function Assert-BackupFailure([string]$expected) {
     try { Invoke-FixtureBackup; throw 'Failure exit was lost' }
@@ -119,6 +130,13 @@ try {
     if ([FixturePing]::Count -ne 6 -or $messages.Count -ne 6 -or $messages[5] -notmatch 'monitoring signal failed' -or
         $messages[5].Contains($pingUrl) -or (Get-Item $receipt).LastWriteTimeUtc -ne $lastSuccess) {
         throw 'Check retry, classification, redaction or confirmation timestamp failed'
+    }
+    if ($cleanup.Calls -ne 1) { throw 'Cleanup ran without a successful synced backup and signal' }
+    [FixturePing]::Response = 'OK'
+    $breakCleanup = $true
+    Assert-BackupFailure 'Synthetic cleanup failure'
+    if ([FixturePing]::Count -ne 7 -or $messages.Count -ne 7 -or $messages[6] -notmatch 'cleanup needs attention') {
+        throw 'Expected the backup signal and a separate retention failure alert'
     }
     $fixture.mode='preview'
     try { Send-BackupAlert Test; throw 'Unexpected delivery in preview mode' }

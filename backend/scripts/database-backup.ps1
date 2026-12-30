@@ -1,5 +1,6 @@
 param([ValidateSet('Setup','Backup','Verify','VerifySaved','Recover','Status','Rotate',
-        'RecoverSaved','EnableOneDrive','DisableOneDrive','TestAlert','ConnectMonitor','DisconnectMonitor')][string]$Action='Backup',
+        'RecoverSaved','EnableOneDrive','DisableOneDrive','TestAlert','ConnectMonitor','DisconnectMonitor',
+        'PreviewRetention','EnableRetention','DisableRetention')][string]$Action='Backup',
       [string]$Archive)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\local-settings.ps1"
@@ -48,6 +49,9 @@ if ($Action -eq 'TestAlert') {
 if ($Action -eq 'Status') {
     Show-BackupAlertStatus
     Show-BackupMonitor
+    if (Test-Path -LiteralPath "$settingsFolder\backup-retention.dpapi") {
+        Write-Host 'Automatic OneDrive cleanup configured. Keep 30 days and at least 7. Press P for preview.'
+    } else { Write-Host 'OneDrive cleanup is off. Press P in the menu for a preview.' }
     if (Test-Path -LiteralPath "$settingsFolder\backup-onedrive.dpapi") {
         $configured = Read-AavsarSetting 'backup-onedrive' | ConvertFrom-Json
         try {
@@ -92,14 +96,19 @@ if ($Action -in 'ConnectMonitor','DisconnectMonitor') {
 }
 if ($Action -eq 'Backup') {
     Invoke-MonitoredBackup {
+        param($syncReceipt)
         Initialize-BackupFolder
         $login = Read-AavsarSetting 'aavsar_backup'
         Write-Host 'Creating encrypted archive and testing an isolated restore. Please wait...'
-        Invoke-AavsarArchive -Folder $folder -BackupPassword $login -UseSettings
+        Invoke-AavsarArchive -Folder $folder -BackupPassword $login -UseSettings -SyncReceipt $syncReceipt
     }
     exit 0
 }
 Initialize-BackupFolder
+if ($Action -in 'PreviewRetention','EnableRetention','DisableRetention') {
+    Invoke-OneDriveRetention -Folder $folder -Action ($Action -replace 'Retention$','')
+    exit 0
+}
 if ($Action -in 'EnableOneDrive','DisableOneDrive') {
     Set-BackupOneDrive -Folder $folder -Disable:($Action -eq 'DisableOneDrive')
     exit 0

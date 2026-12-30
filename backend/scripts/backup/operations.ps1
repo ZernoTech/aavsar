@@ -4,6 +4,7 @@ $node = Join-Path $env:ProgramFiles 'nodejs\node.exe'
 $archivePattern = '^aavsar-\d{8}T\d{9}Z\.avb$'
 . "$PSScriptRoot\recovery-settings.ps1"
 . "$PSScriptRoot\onedrive-sync.ps1"
+. "$PSScriptRoot\onedrive-retention.ps1"
 
 function New-PrivateDirectory([string]$path) {
     if (Test-Path -LiteralPath $path) { throw 'Expected a new private directory.' }
@@ -90,7 +91,7 @@ function Invoke-RestoreDrill([string]$work, [string]$dump, [string]$newAdminPass
 function Invoke-AavsarArchive {
     param([string]$Folder, [string]$Phrase, [string]$BackupPassword, [int]$SourcePort=5432,
           [string]$Archive, [string]$RecoveryPassword, [string]$FixtureCheck,
-          [switch]$UseSettings, [switch]$Rotate, [switch]$ManualCheck)
+          [switch]$UseSettings, [switch]$Rotate, [switch]$ManualCheck, [hashtable]$SyncReceipt)
     $env:PGHOST = '127.0.0.1'
     $env:PGHOSTADDR = '127.0.0.1'
     $env:PGCONNECT_TIMEOUT = '8'
@@ -183,6 +184,11 @@ function Invoke-AavsarArchive {
         catch {
             $_.Exception.Data['AavsarFailure'] = 'OneDrive'
             throw
+        }
+        if ($null -ne $SyncReceipt) {
+            $SyncReceipt.Folder = $folder
+            $SyncReceipt.Target = $syncTarget
+            $SyncReceipt.Hash = $checkedHash
         }
     }
 }

@@ -11,7 +11,9 @@ if ($settingsFolder -ne "$Root\ZERNO\Aavsar") { throw 'Expected disposable setti
 function Get-OneDriveBinding {
     return @{ Account = 'fixture'; Root = "$Root\fake-sync"; KeyId = Get-BackupHash "$settingsFolder\backup-recovery.dpapi" }
 }
-function Read-Host { return 'ENABLE' }
+[IO.Directory]::CreateDirectory("$Root\fake-sync") | Out-Null
+function Read-Host { return $choice }
+$choice = 'ENABLE'
 function Test-OneDriveInSync([string]$path) {
     if (!(Test-Path -LiteralPath $path) -or !$path.StartsWith("$Root\fake-sync\")) { throw 'Unexpected sync path' }
     if (Test-Path "$folder\work-*") { throw 'Plaintext retained while polling for sync' }
@@ -58,13 +60,22 @@ Set-BackupOneDrive -Folder $folder
 $sync = "$Root\fake-sync\ZERNO Technologies\Aavsar\Database Backups"
 if (@(Get-ChildItem -LiteralPath $sync -File).Count -ne 1 -or
     (Get-BackupHash "$sync\$($latest.Name)") -ne (Get-BackupHash $latest.FullName)) { throw 'Unexpected initial copy' }
-Invoke-AavsarArchive @backupArgs
+$choice = 'RETAIN'
+Invoke-OneDriveRetention -Action Enable -Folder $folder
+if (!(Test-Path "$settingsFolder\backup-retention.dpapi")) { throw 'Retention was not enabled' }
+$replica = @{}
+Invoke-AavsarArchive @backupArgs -SyncReceipt $replica
+if (!$replica.Target) { throw 'Missing verified copy details' }
+Invoke-OneDriveRetention -Action Apply @replica
+$inventory = Read-AavsarSetting 'backup-retention' | ConvertFrom-Json
+if (@($inventory.Files.PSObject.Properties).Count -ne 2) { throw 'Expected two protected replicas' }
 $scheduled = Get-AavsarArchives $folder | Select-Object -First 1
 if ($scheduled.Name -eq $latest.Name -or (Get-BackupHash "$sync\$($scheduled.Name)") -ne (Get-BackupHash $scheduled.FullName)) {
     throw 'Future archive copy failed'
 }
 Set-BackupOneDrive -Folder $folder -Disable
-if ((Test-Path "$settingsFolder\backup-onedrive.dpapi") -or @(Get-ChildItem -LiteralPath $sync -File).Count -ne 2) {
+if ((Test-Path "$settingsFolder\backup-onedrive.dpapi") -or (Test-Path "$settingsFolder\backup-retention.dpapi") -or
+    @(Get-ChildItem -LiteralPath $sync -File).Count -ne 2) {
     throw 'Disable did not preserve copies'
 }
 Write-Host 'Rotation, rollback, key history, manual verification and simulated OneDrive checks passed.'
