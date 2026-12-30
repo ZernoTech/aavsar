@@ -23,3 +23,19 @@ BEGIN
     END IF;
 END $$;
 ROLLBACK;
+
+-- Replay an external venue closure against this restored fixture only.
+BEGIN;
+SET LOCAL aavsar.closed_venue='00000000-0000-0000-0000-000000000001';
+\ir ../../../scripts/privacy/restrict-closed-venue.sql
+\ir ../../../scripts/privacy/restrict-closed-venue.sql
+DO $$
+BEGIN
+    IF (SELECT active FROM public.tenants WHERE id='00000000-0000-0000-0000-000000000001') IS DISTINCT FROM false
+        OR (SELECT active FROM public.tenants WHERE id='00000000-0000-0000-0000-000000000002') IS DISTINCT FROM true
+        OR (SELECT count(*) FROM public.bookings) <> 12000
+        OR (SELECT sum(amount) FROM public.payments) <> 18000000 THEN
+        RAISE EXCEPTION 'Restore closure or retained ledger verification failed';
+    END IF;
+END $$;
+ROLLBACK;

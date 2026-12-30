@@ -52,12 +52,17 @@ public final class DeploymentGuard {
                 && "true".equals(env.getProperty("server.servlet.session.cookie.http-only"))
                 && ("platform".equals(role) ? "strict" : "lax").equals(env.getProperty("server.servlet.session.cookie.same-site"))
                 && "cookie".equals(env.getProperty("server.servlet.session.tracking-modes"))
+                && "false".equals(env.getProperty("server.servlet.session.persistent","false"))
                 && !env.containsProperty("server.servlet.session.cookie.domain")
                 && !env.containsProperty("management.server.port"),
                 "Require direct HTTPS, a single listener and secure host-only session cookies");
         require(!env.containsProperty("ZERNO_LOCAL_LOGIN")
                 && List.of("disabled","smtp").contains(env.getProperty("ZERNO_MAIL_MODE","disabled")),
                 "Local login and preview mail cannot be used when hosted");
+        for (String key : List.of("PGPASSWORD","PGPASSFILE","AAVSAR_BACKUP_SECRET","AAVSAR_RECOVERY",
+                "AAVSAR_BACKUP_PASSWORD","AAVSAR_BACKUP_MONITOR","HEALTHCHECKS_PING_URL")) {
+            require(!env.containsProperty(key), "Keep backup and recovery settings out of hosted services");
+        }
         for (String flag : List.of("AAVSAR_TEST_FIXTURES","AAVSAR_PLATFORM_FIXTURES",
                 "AAVSAR_CONCURRENT_FIXTURES","AAVSAR_PERFORMANCE_FIXTURES","AAVSAR_STAGE_OPERATOR")) {
             require(!env.containsProperty(flag), "Fixture configuration is forbidden when hosted");

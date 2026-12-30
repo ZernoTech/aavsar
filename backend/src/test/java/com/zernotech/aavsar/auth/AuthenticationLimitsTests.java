@@ -18,6 +18,8 @@ class AuthenticationLimitsTests {
 
     private int attempt(String user, boolean success) throws Exception {
         var request = new MockHttpServletRequest("POST", "/login");
+        request.addHeader("X-Forwarded-For", "192.0.2." + Math.floorMod(user.hashCode(),254));
+        request.addHeader("Forwarded", "for=192.0.2." + Math.floorMod(user.hashCode(),254));
         request.setParameter("username", user);
         var response = new MockHttpServletResponse();
         limits.passwordFilter("/login", true).doFilter(request, response, (req, res) -> {

@@ -34,12 +34,12 @@ h2{font:30px Georgia}#notice{font-size:14px}#details{overflow-wrap:anywhere}
 <form id="verify" method="post" hidden><h2>Verify your email</h2>
 <input type="hidden" name="email"><input type="hidden" name="challenge">
 <label>6-digit email code<input name="code" pattern="[0-9]{6}" inputmode="numeric" required autocomplete="one-time-code"></label>
-<label>Create password · 8–16 characters including an uppercase letter, a number and a special character<input name="password" type="password" minlength="8" maxlength="16" pattern="(?=.*\p{Lu})(?=.*[0-9])(?=.*[\p{P}\p{S}]).+" required autocomplete="new-password"></label>
+<label>Create password · 15–128 characters, avoid common or repeated passwords<input name="password" type="password" minlength="15" maxlength="256" required autocomplete="new-password"></label>
 <button>Start my 30-day trial</button>
 <button type="button" id="resend">Resend code</button></form>
 <form id="activate" method="post" hidden><h2>Activate account</h2>
 <label>One-time code<input name="code" required autocomplete="one-time-code"></label>
-<label>Create password · 8–16 characters including an uppercase letter, a number and a special character<input type="password" name="password" minlength="8" maxlength="16" pattern="(?=.*\p{Lu})(?=.*[0-9])(?=.*[\p{P}\p{S}]).+" required autocomplete="new-password"></label>
+<label>Create password · 15–128 characters, avoid common or repeated passwords<input type="password" name="password" minlength="15" maxlength="256" required autocomplete="new-password"></label>
 <button>Start my 30-day trial</button></form>
 <form id="login" method="post" hidden><h2>Welcome back</h2>
 <label>Email<input required type="email" name="username" autocomplete="username"></label>
@@ -58,8 +58,8 @@ h2{font:30px Georgia}#notice{font-size:14px}#details{overflow-wrap:anywhere}
 <form id="reset" method="post" hidden><h2>Reset owner password</h2>
 <input type="hidden" name="email"><input type="hidden" name="challenge">
 <label>6-digit email code<input name="code" pattern="[0-9]{6}" inputmode="numeric" required autocomplete="one-time-code"></label>
-<label>New password · 8–16 characters including an uppercase letter, a number and a special character<input type="password" name="password" minlength="8" maxlength="16" pattern="(?=.*\p{Lu})(?=.*[0-9])(?=.*[\p{P}\p{S}]).+" required autocomplete="new-password"></label>
-<label>Confirm new password<input type="password" name="confirm" minlength="8" maxlength="16" pattern="(?=.*\p{Lu})(?=.*[0-9])(?=.*[\p{P}\p{S}]).+" required autocomplete="new-password"></label>
+<label>New password · 15–128 characters, avoid common or repeated passwords<input type="password" name="password" minlength="15" maxlength="256" required autocomplete="new-password"></label>
+<label>Confirm new password<input type="password" name="confirm" minlength="15" maxlength="256" required autocomplete="new-password"></label>
 <button>Reset password</button><button type="button" id="retryReset">Resend code</button></form>
 <form id="logout" method="post" hidden><h2 id="business"></h2><p id="details"></p><button>Sign out</button></form>
 <p id="notice" role="status"></p>
@@ -114,6 +114,7 @@ for(const form of document.forms)form.onsubmit=async event=>{
  const response=await fetch(root+mode,{method:'POST',headers:{'X-CSRF-TOKEN':token,
  'Content-Type':urlencoded?'application/x-www-form-urlencoded':'application/json'},
  body:urlencoded?new URLSearchParams(data):JSON.stringify(Object.fromEntries(data))})
+ if(response.headers.get('X-Aavsar-Password-Policy')==='rejected'){show(mode,'Choose a different passphrase of 15–128 characters. Avoid common or repeated passwords.');return}
  if(response.status===429){
    const seconds=Number(response.headers.get('Retry-After'))
    show(mode,seconds>0?'Too many attempts. Try again in '+seconds+' seconds.':'Too many attempts. Please try again later.')

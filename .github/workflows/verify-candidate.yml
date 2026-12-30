@@ -1,0 +1,32 @@
+name: Verify a reviewed Aavsar candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Exercise offline verification with ephemeral test keys
+        run: node --test backend/scripts/release/verify.test.mjs
+      - name: Run isolated JVM unit tests and package
+        working-directory: backend
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp -Dtest=DeploymentGuardTests,HostedDatabaseCheckTests,HostedInstanceLockTests,AuthenticationLimitsTests,OwnerMailTests,OwnerPasswordTests,WorkspaceSessionsTests package
+          jar tf target/aavsar-0.0.1-SNAPSHOT.jar > "$RUNNER_TEMP/jar-entries"
+          if grep -Eq 'aavsar-rehearsal-only|\.(p12|pem|key)$' "$RUNNER_TEMP/jar-entries"; then exit 1; fi
+      - name: Verify the web build and public lockfile
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm audit --package-lock-only --include=dev
+          npm run build:check
+      - name: Produce an unsigned inventory for review
+        run: node backend/scripts/release/verify.mjs manifest "$GITHUB_SHA" > "$RUNNER_TEMP/aavsar-manifest.json"

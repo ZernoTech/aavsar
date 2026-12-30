@@ -22,7 +22,7 @@ The sign-in code works once and allows five attempts. Resend after 60 seconds. L
 
 ## Owner password recovery
 
-Apply V33 and restart the runtime service. Use **Sign in → Forgot password?** with the exact registered owner address. Use Gmail mode for live accounts and preview mode for local .test accounts. Keep the request window open and enter the newest six-digit code there within five minutes. Enter and confirm a password of 8–16 characters with an uppercase letter, a number and a special character. The trial and subscription dates stay the same.
+Apply V33 and restart the runtime service. Use **Sign in → Forgot password?** with the exact registered owner address. Use Gmail mode for live accounts and preview mode for local .test accounts. Keep the request window open and enter the newest six-digit code there within five minutes. Enter and confirm a password of 15–128 characters, avoiding common and repeated passwords. The trial and subscription dates stay the same.
 
 Recovery has its own codes, separate from registration and invitations. Allow five tries per code, one send per minute, five sends per owner per hour and 30 requests per client address per hour. The same response covers unknown owners and throttled requests. Check the runtime logs for mail failures. Delivery runs in memory so a restart can interrupt pending messages. After a successful reset, older owner sessions lose access on the next protected request. A confirmation email is queued separately.
 
@@ -33,7 +33,7 @@ Run backend/scripts/migrate-local.ps1 once for V31 with the existing database ad
 1. Sign into http://127.0.0.1:8083/platform.html and expand **Owner invitations**.
 2. For a new invitation enter a verified business name and owner address. Older pending registrations remain under **Awaiting activation**. New website sign-ups use email verification directly.
 3. The Windows launcher defaults to local preview. Use a unique address such as owner@demo.test and **Create preview**. Open %LOCALAPPDATA%\ZERNO\Aavsar\MailPreview in File Explorer. The newest text file contains a private code for the local test account. Delete the file after testing. Preview creates a usable local invitation and never contacts a mail server.
-4. In a separate browser session open the owner app, choose **Activate with code**, paste the newest code and set a password of 8–16 characters with an uppercase letter, a number and a special character. Start the trial and sign in. Refresh the platform to verify the request disappears and the trial appears. A resend after 60 seconds replaces the code. Codes expire after 24 hours.
+4. In a separate browser session open the owner app, choose **Activate with code**, paste the newest code and set a password of 15–128 characters, avoiding common and repeated passwords. Start the trial and sign in. Refresh the platform to verify the request disappears and the trial appears. A resend after 60 seconds replaces the code. Codes expire after 24 hours.
 
 ### Live mail
 
@@ -48,7 +48,7 @@ Use **Send invitation** or **Approve and email** only with a verified recipient.
 3. In a second PowerShell terminal at the project root, the administrator runs .\backend\scripts\issue-code.ps1 and enters the postgres password. Verify the email independently before sharing a code. Enter the owner email and leave the business name blank to approve the pending signup. Check that the returned business is correct. UPDATE 0 means no code was issued.
 4. For administrator invitations, skip registration and enter both the verified email and business name in the same script. Supplying a business name replaces any pending request for that address. Never give database credentials to a business owner.
 5. Share only the one-time code privately with the verified owner. It expires in 24 hours. Issuing another code replaces the previous one.
-6. On Activate, enter the code and choose a new owner password of 8–16 characters with an uppercase letter, a number and a special character. Use a unique password. Sign in using the owner email and password to see the trial end time. Sign out when done.
+6. On Activate, enter the code and choose a new owner password of 15–128 characters, avoiding common and repeated passwords. Use a unique password. Sign in using the owner email and password to see the trial end time. Sign out when done.
 
 ## Design
 

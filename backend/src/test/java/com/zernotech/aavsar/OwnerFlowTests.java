@@ -77,6 +77,8 @@ class OwnerFlowTests {
         call("verify", proof, 400);
     }
     @Value("${local.server.port}") int port;
+    @org.springframework.beans.factory.annotation.Autowired
+    org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
     String previousRent;
     String otherStaff,otherRole,otherBooking,foreignExpense;
     private static HttpClient browser() {
@@ -168,17 +170,20 @@ class OwnerFlowTests {
 
     JdbcTemplate admin;
     UUID business;
+    private final UUID sharedReceiptKey = UUID.randomUUID();
+    private UUID previousReceipt;
+    private HttpClient secondDevice;
 
     @Test
     void independentOwnersKeepSeparateWorkspacesAcrossRequests() throws Exception {
         String first = UUID.randomUUID() + "@example.test";
         String second = UUID.randomUUID() + "@example.test";
-        registerOwner(first, "Example9!");
-        registerOwner(second, "Example9!");
+        registerOwner(first, "LocalGardenBirds9!");
+        registerOwner(second, "LocalGardenBirds9!");
         try (var other = browser()) {
             String code = requestLogin(first);
             call("login-code", json.writeValueAsString(Map.of("email", first, "code", code)), 204);
-            call(other, "login", "username=" + second + "&password=Example9!", 204);
+            call(other, "login", "username=" + second + "&password=LocalGardenBirds9!", 204);
             String firstId = json.readTree(call("me", null, 200).body()).get("id").asString();
             String secondId = json.readTree(call(other, "me", null, 200).body()).get("id").asString();
             assertNotEquals(firstId, secondId);
@@ -206,8 +211,16 @@ class OwnerFlowTests {
                 assertEquals("North", one.get(0).get("name").asString());
                 assertEquals("South", two.get(0).get("name").asString());
             }
-            call("logout", "", 204);
+            String restriction = Files.readString(Path.of("scripts/privacy/restrict-closed-venue.sql"));
+            var tx = new org.springframework.transaction.support.TransactionTemplate(
+                    new org.springframework.jdbc.datasource.DataSourceTransactionManager(admin.getDataSource()));
+            tx.executeWithoutResult(status -> {
+                admin.queryForObject("select set_config('aavsar.closed_venue',?,true)",String.class,firstId);
+                admin.execute(restriction);
+                admin.execute(restriction);
+            });
             call("me", null, 401);
+            call("login", "username=" + first + "&password=LocalGardenBirds9!", 401);
             assertEquals(secondId, json.readTree(call(other, "me", null, 200).body()).get("id").asString());
         }
     }
@@ -241,12 +254,12 @@ class OwnerFlowTests {
     @Test
     void passwordCooldownSurvivesNewBrowserAndAllowsEmailLogin() throws Exception {
         String email = UUID.randomUUID() + "@example.test";
-        registerOwner(email, "Example9!", true);
+        registerOwner(email, "LocalGardenBirds9!", true);
         String login = "username=" + email + "&password=";
         for (int i = 0; i < 5; i++) call("login", login + "wrong", 401);
         try (var other = browser()) {
             var blocked = call(other, "login", "username=" + email.toUpperCase(java.util.Locale.ROOT)
-                + "&password=Example9!", 429);
+                + "&password=LocalGardenBirds9!", 429);
             int seconds = Integer.parseInt(blocked.headers().firstValue("Retry-After").orElseThrow());
             assertTrue(seconds > 0 && seconds <= 900);
             call(other, "me", null, 401);
@@ -267,17 +280,19 @@ class OwnerFlowTests {
     @Test
     @ExtendWith(OutputCaptureExtension.class)
     void rejectedPasswordsStayPrivate(CapturedOutput output) throws Exception {
-        String rejected = "private-" + UUID.randomUUID();
+        String rejected = "private-" + UUID.randomUUID().toString().substring(0,5);
         String body = json.writeValueAsString(Map.of("email", "owner@example.test",
             "code", "012345", "challenge", UUID.randomUUID(), "password", rejected));
-        assertTrue(call("verify", body, 400).body().isEmpty());
+        var response = call("verify", body, 400);
+        assertTrue(response.body().isEmpty());
+        assertEquals("rejected", response.headers().firstValue("X-Aavsar-Password-Policy").orElseThrow());
         assertFalse(output.getAll().contains(rejected));
     }
 
     @Test
     void expiredLoginCodeFailsAndCanBeReplaced() throws Exception {
         String email = UUID.randomUUID() + "@example.test";
-        registerOwner(email, "Example9!");
+        registerOwner(email, "LocalGardenBirds9!");
         String code = requestLogin(email);
         assertEquals(1, admin.update("""
             update owner_login_codes set issued=now()-interval '6 minutes'
@@ -292,7 +307,7 @@ class OwnerFlowTests {
     @Test
     void emailLoginRequiresOriginalBrowserAndCorrectCode() throws Exception {
         String email = UUID.randomUUID() + "@example.test";
-        registerOwner(email, "Example9!");
+        registerOwner(email, "LocalGardenBirds9!");
         String code = requestLogin(email);
         String proof = json.writeValueAsString(Map.of("email", email, "code", code));
         try (var other = browser()) {
@@ -310,7 +325,7 @@ class OwnerFlowTests {
     @Test
     void fiveWrongAttemptsBlockEvenTheCorrectLoginCode() throws Exception {
         String email = UUID.randomUUID() + "@example.test";
-        registerOwner(email, "Example9!");
+        registerOwner(email, "LocalGardenBirds9!");
         String code = requestLogin(email);
         String wrong = json.writeValueAsString(Map.of("email", email, "code", wrongCode(code)));
         for (int i = 0; i < 5; i++) call("login-code", wrong, 401);
@@ -322,14 +337,14 @@ class OwnerFlowTests {
     void ownerCanReviewAndEndOnlyTheirOwnSessions() throws Exception {
         String email = UUID.randomUUID() + "@example.test";
         String foreign = UUID.randomUUID() + "@example.test";
-        registerOwner(email, "Example9!");
-        registerOwner(foreign, "Example9!");
-        String login = "username=" + email + "&password=Example9!";
+        registerOwner(email, "LocalGardenBirds9!");
+        registerOwner(foreign, "LocalGardenBirds9!");
+        String login = "username=" + email + "&password=LocalGardenBirds9!";
         call("sessions", null, 401);
         call("login", login + "wrong", 401);
         call("login", login, 204);
         try (var other = browser(); var outsider = browser()) {
-            call(outsider, "login", "username=" + foreign + "&password=Example9!", 204);
+            call(outsider, "login", "username=" + foreign + "&password=LocalGardenBirds9!", 204);
             var codeRequest = json.writeValueAsString(Map.of("email",email));
             call(other, "send-login-code", codeRequest, 202);
             String code = readCode(email, "Your Aavsar sign-in code");
@@ -368,29 +383,41 @@ class OwnerFlowTests {
     @Test
     void resetRejectsReplayAndRevokesSessionsAndPendingCodes() throws Exception {
         String email = UUID.randomUUID() + "@example.test";
-        registerOwner(email, "Example9!");
+        registerOwner(email, "LocalGardenBirds9!");
+        // Simulate the previously accepted hash without permitting short passwords for new accounts.
+        assertEquals(1,admin.update("""
+            update owner_credentials set password_hash=?
+            where user_id=(select id from app_users where email=?)
+            """,passwordEncoder.encode("Legacy9!"),email));
         String login = "username=" + email + "&password=";
         try (var signedIn = browser()) {
-            call(signedIn, "login", login + "Example9!", 204);
+            call(signedIn, "login", login + "Legacy9!", 204);
             call(signedIn, "me", null, 200);
             String pending = requestLogin(email);
             String request = json.writeValueAsString(Map.of("email", email));
             var challenge = json.readTree(call("forgot", request, 202).body()).get("challenge").asString();
             String code = readCode(email, "Reset your Aavsar owner password");
             var fields = new java.util.HashMap<>(Map.of("email", email, "challenge", challenge,
-                "password", "Changed8!", "confirm", "Changed8!", "code", wrongCode(code)));
+                "password", "UpdatedGardenBirds8!", "confirm", "UpdatedGardenBirds8!", "code", wrongCode(code)));
             call("reset", json.writeValueAsString(fields), 400);
             fields.put("code", code);
-            fields.put("confirm", "Mismatch8!");
+            for (String invalid : new String[]{"Legacy9!","password123456789","x".repeat(128)+"z"}) {
+                fields.put("password",invalid);
+                fields.put("confirm",invalid);
+                var refusal = call("reset",json.writeValueAsString(fields),400);
+                assertTrue(refusal.headers().firstValue("X-Aavsar-Password-Policy").isPresent());
+            }
+            fields.put("password","UpdatedGardenBirds8!");
+            fields.put("confirm", "DifferentGardenBirds8!");
             call("reset", json.writeValueAsString(fields), 400);
-            fields.put("confirm", "Changed8!");
+            fields.put("confirm", "UpdatedGardenBirds8!");
             String reset = json.writeValueAsString(fields);
             call("reset", reset, 204);
             call("reset", reset, 400);
             call(signedIn, "me", null, 401);
             call("login-code", json.writeValueAsString(Map.of("email", email, "code", pending)), 401);
-            call("login", login + "Example9!", 401);
-            call("login", login + "Changed8!", 204);
+            call("login", login + "Legacy9!", 401);
+            call("login", login + "UpdatedGardenBirds8!", 204);
             var access = json.readTree(call("sessions",null,200).body());
             assertEquals(1,access.get("devices").size());
             assertTrue(access.get("history").toString().contains("PASSWORD_RESET"));
@@ -578,7 +605,12 @@ class OwnerFlowTests {
                     """.formatted(spaceId, foreignSpace), 404);
             }
             previousQuote = "/quotes/" + lead;
-            quote(previousQuote, pack, packages, rental);
+            try (var other = browser()) {
+                secondDevice = other;
+                call(other, "login", login, 204);
+                quote(previousQuote, pack, packages, rental);
+                call(other, "logout", "", 204);
+            }
             api("PUT","/contacts/enquiries/"+lead,enquiry.replace("New","Closed"),204);
             var savedContacts = json.readTree(api("GET","/contacts",null,200));
             assertEquals(1,savedContacts.get("enquiries").size());
@@ -639,8 +671,23 @@ class OwnerFlowTests {
         payments(path.replace("/quotes/","/payments/"),history.get(0).get("id").asString());
     }
 
+    private java.util.List<HttpResponse<String>> submitTogether(String path, String first, String second) throws Exception {
+        var sessions = java.util.List.of(client, secondDevice);
+        var bodies = java.util.List.of(first, second);
+        var requests = new java.util.ArrayList<HttpRequest>();
+        for (int i=0; i<2; i++) {
+            var csrf = json.readTree(call(sessions.get(i),"csrf",null,200).body()).get("token").asString();
+            requests.add(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api"+path))
+                    .header("X-CSRF-TOKEN",csrf).header("Content-Type","application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(bodies.get(i))).build());
+        }
+        var a = client.sendAsync(requests.get(0), HttpResponse.BodyHandlers.ofString());
+        var b = secondDevice.sendAsync(requests.get(1), HttpResponse.BodyHandlers.ofString());
+        return java.util.List.of(a.join(), b.join());
+    }
+
     void payments(String path,String quote) throws Exception {
-        String key=UUID.randomUUID().toString();
+        String key=sharedReceiptKey.toString();
         String advance="""
             {"quoteId":"%s","requestId":"%s","previous":0,"amount":"5000.25",
              "receivedOn":"2025-01-01","method":"UPI","reference":"TEST-1"}
@@ -648,10 +695,22 @@ class OwnerFlowTests {
         api("POST",path,advance.replace("5000.25","0"),400);
         api("POST",path,advance.replace("5000.25","17500.01"),400);
         api("POST",path,advance.replace("2025","2999"),400);
-        String receipt=api("POST",path,advance,200);
+        for (String amount : new String[]{"-1","0.001","100000000000000.00"}) {
+            api("POST",path,advance.replace("5000.25",amount),400);
+        }
+        var same = submitTogether(path,advance,advance);
+        assertEquals(java.util.List.of(200,200),same.stream().map(HttpResponse::statusCode).toList());
+        String receipt=same.getFirst().body();
+        assertEquals(receipt,same.getLast().body());
+        UUID id=UUID.fromString(json.readTree(receipt).get("receipt_id").asString());
+        assertNotEquals(previousReceipt,id);
+        previousReceipt=id;
+        assertEquals(java.util.List.of(id),admin.queryForList(
+                "select receipt_id from payments where tenant_id=? and request_id=?", UUID.class,business,sharedReceiptKey));
         assertEquals(receipt,api("POST",path,advance,200));
         api("POST",path,advance.replace("5000.25","1"),409);
         String next=advance.replace("previous\":0","previous\":1");
+        api("POST",path,next,409);
         api("POST",path,next.replace(key,UUID.randomUUID().toString()),409);
         String token=json.readTree(call("csrf",null,200).body()).get("token").asString();
         var requests=java.util.stream.Stream.of("A","B").map(ref->client.sendAsync(
@@ -662,7 +721,13 @@ class OwnerFlowTests {
         assertEquals(java.util.List.of(200,409),requests.stream().map(f->f.join().statusCode()).sorted().toList());
         String last=next.replace(key,UUID.randomUUID().toString()).replace("previous\":1","previous\":2")
                 .replace("TEST-1","TEST-FINAL").replace("5000.25","7499.50");
-        api("POST",path,last,200);
+        var conflict=submitTogether(path,last,last.replace("TEST-FINAL","TEST-ALTERNATE"));
+        assertEquals(java.util.List.of(200,409),conflict.stream().map(HttpResponse::statusCode).sorted().toList());
+        int winner=conflict.getFirst().statusCode()==200 ? 0 : 1;
+        String accepted=winner==0 ? last : last.replace("TEST-FINAL","TEST-ALTERNATE");
+        assertEquals(conflict.get(winner).body(),api("POST",path,accepted,200));
+        assertEquals(3,admin.queryForObject("select count(*) from payments where tenant_id=? and quote_id=?",
+                Integer.class,business,UUID.fromString(quote)));
         // Retrying the advance after settlement must return its original receipt.
         assertEquals(receipt,api("POST",path,advance,200));
         api("POST",path,advance.replace("TEST-1","TEST-CHANGED"),409);

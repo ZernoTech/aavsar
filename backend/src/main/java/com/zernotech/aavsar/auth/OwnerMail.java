@@ -3,6 +3,8 @@ package com.zernotech.aavsar.auth;
 import jakarta.mail.*;
 import jakarta.mail.internet.*;
 import java.nio.file.*;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
 import org.springframework.core.env.Environment;
 
@@ -13,7 +15,8 @@ final class OwnerMail {
         if (preview) {
             Path dir = Path.of(env.getRequiredProperty("LOCALAPPDATA"), "ZERNO", "Aavsar", "MailPreview");
             Files.createDirectories(dir);
-            Files.writeString(dir.resolve(UUID.randomUUID()+".txt"),
+            expirePreviews(dir, Instant.now());
+            Files.writeString(dir.resolve("aavsar-preview-"+UUID.randomUUID()+".txt"),
                 "To: "+address+"\nSubject: "+subject+"\n\n"+body, StandardOpenOption.CREATE_NEW);
             return;
         }
@@ -31,5 +34,23 @@ final class OwnerMail {
         message.setText(body, "UTF-8");
         Transport.send(message, env.getRequiredProperty("ZERNO_MAIL_USER"),
             env.getRequiredProperty("ZERNO_MAIL_PASSWORD"));
+    }
+
+    static void expirePreviews(Path dir, Instant now) throws java.io.IOException {
+        if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) throw new java.io.IOException("Invalid preview directory");
+        var cutoff = now.minus(Duration.ofDays(1));
+        try (var files = Files.newDirectoryStream(dir, "aavsar-preview-*.txt")) {
+            for (Path file : files) {
+                if (!file.getFileName().toString().matches("aavsar-preview-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.txt")) continue;
+                try {
+                    if (Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)
+                            && !Files.getLastModifiedTime(file,LinkOption.NOFOLLOW_LINKS).toInstant().isAfter(cutoff)) {
+                        Files.deleteIfExists(file);
+                    }
+                } catch (NoSuchFileException removedConcurrently) {
+                    // Another delivery or the local test reader already removed it.
+                }
+            }
+        }
     }
 }

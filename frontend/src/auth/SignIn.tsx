@@ -113,16 +113,14 @@ export function SignIn({ refresh }: { refresh: () => Promise<void> }) {
                   autoComplete={
                     mode === "login" ? "current-password" : "new-password"
                   }
-                  minLength={mode === "login" ? 1 : newOwnerPassword ? 8 : 15}
-                  maxLength={newOwnerPassword ? 16 : 128}
-                  pattern={newOwnerPassword ? "(?=.*\\p{Lu})(?=.*[0-9])(?=.*[\\p{P}\\p{S}]).+" : undefined}
-                  title={newOwnerPassword ? "Include an uppercase letter, a number and a special character." : undefined}
+                  minLength={mode === "login" ? 1 : 15}
+                  maxLength={mode === "activate-staff" ? 128 : 256}
                 />
-                {newOwnerPassword && <span>Use 8–16 characters with at least one uppercase letter, one number and one special character such as @ or !.</span>}
+                {newOwnerPassword && <span>Use a unique passphrase of 15–128 characters. Avoid common or repeated passwords.</span>}
               </>
             )}
             {mode === "reset" && (
-              <PasswordField label="Confirm new password" name="confirm" autoComplete="new-password" required minLength={8} maxLength={16} />
+              <PasswordField label="Confirm new password" name="confirm" autoComplete="new-password" required minLength={15} maxLength={256} />
             )}
             {message && <p role="status">{message}</p>}
             <button className="primary" disabled={busy}>

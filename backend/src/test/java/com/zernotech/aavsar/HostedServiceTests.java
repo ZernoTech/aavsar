@@ -119,6 +119,7 @@ class HostedServiceTests {
                 "-jar",Path.of("target/aavsar-0.0.1-SNAPSHOT.jar").toAbsolutePath().toString());
         var env = cmd.environment();
         env.keySet().removeIf(k -> k.matches("(?i)(PG|DB_|SPRING_|SERVER_|MANAGEMENT_|ZERNO_|AAVSAR_|FLYWAY_|LOGGING_|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS).*"));
+        env.put("AAVSAR_STATE_DIR",temp.toAbsolutePath().toString());
         env.put("DB_URL",System.getenv("DB_URL"));
         env.put("DB_PASSWORD",System.getenv("DB_PASSWORD"));
         env.put("SPRING_PROFILES_ACTIVE",role);
@@ -149,6 +150,10 @@ class HostedServiceTests {
                 try (Socket ignored = new Socket(host,port)) { break; }
                 catch (ConnectException waiting) { Thread.sleep(250); }
             }
+            var duplicate = new org.springframework.mock.env.MockEnvironment()
+                    .withProperty("AAVSAR_STATE_DIR",temp.toAbsolutePath().toString());
+            duplicate.setActiveProfiles(role);
+            assertThrows(IllegalStateException.class, () -> new HostedInstanceLock(duplicate));
             checks.verify();
         } finally {
             process.destroy();

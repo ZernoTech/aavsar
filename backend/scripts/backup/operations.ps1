@@ -126,6 +126,8 @@ function Invoke-AavsarArchive {
             $archive = "$work\staged.avb"
             $env:PGPASSWORD = $BackupPassword
             try {
+                Invoke-BackupTool psql @('-X','-w','-q','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p',$SourcePort,'-U','aavsar_backup',
+                    '-d','aavsar_db','-f',"$PSScriptRoot\check-login.sql")
                 Invoke-BackupTool pg_dump @('-w','-h','127.0.0.1','-p',$SourcePort,'-U','aavsar_backup',
                     '-d','aavsar_db','--format=custom','--lock-wait-timeout=15s',"--file=$work\source.dump")
             } finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }

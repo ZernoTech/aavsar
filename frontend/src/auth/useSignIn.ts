@@ -80,6 +80,8 @@ export function useSignIn(refresh: () => Promise<void>) {
       }
       const result = await postAuth(mode, data);
       if (result.status === 429) return setMessage(retryMessage(result));
+      if (result.headers.get("X-Aavsar-Password-Policy") === "rejected")
+        return setMessage("Choose a different passphrase of 15–128 characters. Avoid common or repeated passwords.");
       if (mode === "login-code") {
         if (!result.ok) return setMessage("Check the latest sign-in code. After five attempts or five minutes, request another code.");
         await refresh();

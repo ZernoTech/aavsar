@@ -44,8 +44,17 @@ function Submit-BackupMail($mail, [string]$subject, [string]$body) {
     $messages.Add("$subject $body")
 }
 function Invoke-BackupTool([string]$program,[string[]]$arguments) {
+    if ($program -eq 'psql' -and $arguments[-2] -eq '-f' -and $arguments[-1] -eq "$PSScriptRoot\check-login.sql") {
+        if ($breakCheck) { throw 'Synthetic preflight failure' }
+        return
+    }
+    if ($program -ne 'pg_dump' -or $arguments[-1] -notmatch '^--file=') { throw 'Unexpected backup tool call' }
+    $target = [IO.Path]::GetFullPath($arguments[-1].Substring(7))
+    if ($target -notmatch ('^' + [regex]::Escape($folder) + '\\work-[0-9a-f]{32}\\source\.dump$')) {
+        throw 'Expected a disposable dump path'
+    }
     if ($breakDump) { throw 'Synthetic pg_dump failure fixture-password' }
-    [IO.File]::WriteAllText(($arguments[-1] -replace '^--file=',''),'fixture')
+    [IO.File]::WriteAllText($target,'fixture')
 }
 function Invoke-Archive($action,$source,$destination,$phrase) { [IO.File]::Copy($source,$destination) }
 function Invoke-RestoreDrill { if ($breakRestore) { throw 'Synthetic restore failure' } }
@@ -79,6 +88,11 @@ function Assert-BackupFailure([string]$expected) {
 New-PrivateDirectory $settingsFolder
 try {
     New-PrivateDirectory $folder
+    $breakCheck = $true
+    Assert-BackupFailure 'Synthetic preflight failure'
+    $breakCheck = $false
+    if ($messages.Count -ne 1 -or (Get-AavsarArchives $folder)) { throw 'Unexpected preflight failure handling' }
+    $messages.Clear()
     Invoke-FixtureBackup
     if ($messages.Count -or [FixturePing]::Count) { throw 'Unexpected alert or unconfigured ping' }
     foreach ($invalid in "$pingUrl/start","$pingUrl?secret=1",$pingUrl.Replace('https:','http:'),

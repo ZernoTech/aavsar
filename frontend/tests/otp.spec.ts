@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const email = "owner@example.test";
-const password = "Example9!";
+const password = "garden lanterns by the lake";
 const challenge = "e156690e-9548-45e3-9529-8f0448207311";
 const code = "012345";
 
@@ -93,7 +93,7 @@ for (const flow of ["login", "register", "reset"] as const) {
       await page.getByLabel("New password", { exact: true }).fill(password);
       if (flow === "reset") {
         const confirm = page.getByLabel("Confirm new password", { exact: true });
-        await confirm.fill("Different8!");
+        await confirm.fill("a different passphrase");
         await button("Reset password").click();
         await expect(page.getByRole("status")).toContainText("don’t match");
         expect(resets).toBe(0);
