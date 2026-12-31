@@ -135,6 +135,8 @@ try {
         psql.exe -Xq -w -1 -v ON_ERROR_STOP=1 -f src/test/sql/report_load.sql
         Assert-Step 'Seed performance fixtures'
         if ($BackupOnly) {
+            psql.exe -Xq -w -1 -v ON_ERROR_STOP=1 -f src/test/sql/seed_recovery_privacy.sql
+            Assert-Step 'Seed synthetic credentials for offline closure replay'
             psql.exe -Xq -w -v ON_ERROR_STOP=1 -c 'REVOKE ALL ON ALL TABLES IN SCHEMA public FROM aavsar_test_reader; REVOKE USAGE ON SCHEMA public FROM aavsar_test_reader;'
             Assert-Step 'Exclude test grants from the restore'
             & "$PSScriptRoot\backup\test-backup.ps1" -Root $root -PostgresBin $PostgresBin

@@ -362,4 +362,64 @@ class AuthenticationFlowTests {
             }
         }
     }
+
+    @Test void closureRevokesPendingProofsAndBothKindsOfSession() throws Exception {
+        String directory = "/api/bookings/staff";
+        try (var owner = new Browser(); var employee = new Browser();
+             var pending = new Browser(); var reset = new Browser()) {
+            activate(owner);
+            owner.login(password, 204);
+            UUID venue = UUID.fromString(owner.get("me", 200).get("id").asString());
+            for (String name : List.of("First", "Second")) {
+                owner.post(directory, body(Map.of("name",name,"job","Setup","phone","")), 200);
+            }
+            var staff = owner.get("/api/bookings", 200).get("staff");
+            assertEquals(2, staff.size());
+            var invitations = new ArrayList<JsonNode>();
+            for (var member : staff) {
+                String url = directory + "/" + member.get("id").asString() + "/access?action=invite";
+                invitations.add(json.readTree(owner.post(url, "{}", 200).body()));
+            }
+            String staffPassword = UUID.randomUUID().toString();
+            String staffLogin = "username=" + invitations.get(0).get("login_id").asString() + "&password=" + staffPassword;
+            employee.post("activate-staff", body(Map.of(
+                "code",invitations.get(0).get("code").asString(),"password",staffPassword)), 201);
+            employee.post("login", staffLogin, 204);
+            employee.get("me", 200);
+            String loginProof = body(proof(pending, Purpose.LOGIN, password));
+            String resetProof = body(proof(reset, Purpose.RESET, UUID.randomUUID().toString()));
+            String restriction = java.nio.file.Files.readString(Path.of("scripts/privacy/restrict-closed-venue.sql"));
+            var tx = new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(fixture.getDataSource()));
+            var before = TenantState.capture(fixture,venue);
+            var refusal = assertThrows(org.springframework.dao.DataAccessException.class, () ->
+                tx.executeWithoutResult(status -> {
+                    fixture.queryForObject("select set_config('aavsar.closed_venue',?,true)",String.class,UUID.randomUUID().toString());
+                    fixture.execute(restriction);
+                }));
+            assertTrue(refusal.getMostSpecificCause().getMessage().contains("Unknown venue for closure"));
+            tx.executeWithoutResult(status -> {
+                fixture.queryForObject("select set_config('aavsar.closed_venue',?,true)",String.class,venue.toString());
+                fixture.execute(restriction);
+                assertFalse(fixture.queryForObject("select active from tenants where id=?", Boolean.class,venue));
+                status.setRollbackOnly();
+            });
+            before.assertUnchanged(fixture);
+            employee.get("me", 200);
+            owner.get("me", 200);
+            tx.executeWithoutResult(status -> {
+                fixture.queryForObject("select set_config('aavsar.closed_venue',?,true)",String.class,venue.toString());
+                fixture.execute(restriction);
+            });
+            owner.get("me", 401);
+            employee.get("me", 403);
+            employee.post("login", staffLogin, 401);
+            owner.login(password, 401);
+            pending.post("login-code", loginProof, 401);
+            reset.post("reset", resetProof, 400);
+            pending.post("activate-staff", body(Map.of(
+                "code",invitations.get(1).get("code").asString(),"password",staffPassword)), 400);
+            assertFalse(fixture.queryForObject("select active from tenants where id=?", Boolean.class,venue));
+        }
+    }
 }
