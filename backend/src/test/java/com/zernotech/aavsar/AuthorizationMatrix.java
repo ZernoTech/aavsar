@@ -184,10 +184,15 @@ final class AuthorizationMatrix {
 
     record Session(HttpClient client, int port, String csrf) {}
 
+    void requireCsrf(HttpClient client, int port, Group... groups) throws Exception {
+        expect(new Session(client, port, null), 403, groups);
+    }
+
     void expect(Session session, int status, Group... groups) throws Exception {
         for (Group group : groups) {
             for (String route : group.routes) {
                 String[] parts = route.split(" ");
+                if (session.csrf() == null && parts[0].equals("GET")) continue;
                 // The platform runs in its own process. Only filter checks there
                 // and non-workspace checks use placeholders.
                 Example request = examples.getOrDefault(route, new Example(
@@ -195,7 +200,8 @@ final class AuthorizationMatrix {
                 var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + session.port() + request.path()))
                         .timeout(Duration.ofSeconds(10));
                 if (!parts[0].equals("GET")) {
-                    builder.header("X-CSRF-TOKEN", session.csrf()).header("Content-Type", "application/json")
+                    if (session.csrf() != null) builder.header("X-CSRF-TOKEN", session.csrf());
+                    builder.header("Content-Type", "application/json")
                             .method(parts[0], HttpRequest.BodyPublishers.ofString(request.body()));
                 }
                 var response = session.client().send(builder.build(), HttpResponse.BodyHandlers.ofString());

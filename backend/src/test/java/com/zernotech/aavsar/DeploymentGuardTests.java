@@ -87,6 +87,9 @@ class DeploymentGuardTests {
                 Map.entry("ZERNO_LOCAL_LOGIN","true"),
                 Map.entry("ZERNO_MAIL_MODE","preview"),
                 Map.entry("AAVSAR_TEST_FIXTURES","true"),
+                Map.entry("AAVSAR_PLATFORM_FIXTURES","true"),
+                Map.entry("AAVSAR_CONCURRENT_FIXTURES","true"),
+                Map.entry("AAVSAR_PERFORMANCE_FIXTURES","true"),
                 Map.entry("AAVSAR_STAGE_OPERATOR","present")
             ).forEach((key,value) -> assertThrows(IllegalStateException.class,
                     () -> DeploymentGuard.validate(settings(role).withProperty(key,value)), key));

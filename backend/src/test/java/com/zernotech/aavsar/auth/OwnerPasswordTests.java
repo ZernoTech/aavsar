@@ -15,6 +15,17 @@ class OwnerPasswordTests {
         assertFalse(validator.isValid("ab".repeat(6)+"🌿",null));
     }
 
+    @Test void screensNormalizedVariantsAndRejectsMalformedText() {
+        for (String phrase : new String[]{"ＷＥＬＣＯＭＥ１２３４５６７８９", "ZerNo.TechNOlogies!",
+                "aavsar 123-456-789", "qwerty\u00a0uiop Asdfgh", "garden\nlight by the lake",
+                "garden light by the lake\ud800", "\udc00garden light by the lake"}) {
+            assertFalse(validator.isValid(phrase, null));
+        }
+        String supplementary = "🌿".repeat(127) + "🌊";
+        assertTrue(validator.isValid(supplementary, null));
+        assertFalse(validator.isValid(supplementary + "a", null));
+    }
+
     @Test void rejectsCommonAndRepeatedPasswordsLocally() {
         assertFalse(validator.isValid(null,null));
         for (String phrase : new String[]{" ".repeat(20),"Password123456789!","aavsar-aavsar-aavsar",

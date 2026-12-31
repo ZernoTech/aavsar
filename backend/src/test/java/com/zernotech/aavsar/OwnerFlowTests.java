@@ -41,6 +41,10 @@ class OwnerFlowTests {
 
     // Read only this test's local previews, including asynchronously delivered messages.
     String readCode(String email, String subject) throws Exception {
+        return readCode(mailbox, email, subject);
+    }
+
+    static String readCode(Path mailbox, String email, String subject) throws Exception {
         Path dir = mailbox.resolve("ZERNO/Aavsar/MailPreview");
         long deadline = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
         while (System.nanoTime() < deadline) {
@@ -506,7 +510,10 @@ class OwnerFlowTests {
         String previousSlot = null;
         for (String source : new String[]{"SELF", "ADMIN"}) {
             collectExamples = source.equals("SELF");
-            if (!collectExamples) matrix.anonymous(session());
+            if (!collectExamples) {
+                matrix.anonymous(session());
+                matrix.requireCsrf(client, port, AuthorizationMatrix.Group.PUBLIC, AuthorizationMatrix.Group.ANONYMOUS);
+            }
             String email = UUID.randomUUID() + "@example.test";
             String password = "Garden9!" + UUID.randomUUID().toString().substring(0, 8);
             String login = "username=" + email + "&password=" + password;
@@ -703,6 +710,12 @@ class OwnerFlowTests {
             assertTrue(savedContacts.get("enquiries").get(0).get("follow_up").isNull());
             assertEquals("2027-04-13",savedContacts.get("enquiries").get(0).get("end_date").asString());
             calendar(enquiry,spaceId,otherSpace);
+            if (collectExamples) {
+                var before = TenantState.capture(admin, business);
+                matrix.requireCsrf(client, port, AuthorizationMatrix.WORKSPACE);
+                matrix.requireCsrf(client, port, AuthorizationMatrix.Group.OWNER);
+                before.assertUnchanged(admin);
+            }
             otherCustomer = customer;
             previousVenue = venue;
             previousHall = hall;
@@ -1130,6 +1143,7 @@ class OwnerFlowTests {
         api("POST",stageUrl,prepare,409);
         call("login",credentials,204);
         AuthorizationMatrix.projection(json.readTree(call("me",null,200).body()), TEAM, BOOKINGS, STAGES);
+        matrix.requireCsrf(client, port, AuthorizationMatrix.Group.EMPLOYEE);
         checkEmployeeMatrix();
         if(otherBooking==null) api("POST",stageUrl,prepare,200);
         else api("POST","/employee/bookings/"+otherBooking+"/stage",prepare,409);

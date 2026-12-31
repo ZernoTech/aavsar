@@ -29,6 +29,10 @@ class HostedServiceTests {
     private final InetAddress host = InetAddress.getLoopbackAddress();
     private String origin;
     private KeyStore server, operator, other;
+    private final CookieManager ownerCookies = new CookieManager();
+    private final CookieManager operatorCookies = new CookieManager();
+    private final String ownerPassword = UUID.randomUUID().toString();
+    private final String ownerAddress = UUID.randomUUID() + "@example.test";
 
     @Test void isolatedHostedProfiles() throws Exception {
         verifyFixture();
@@ -38,15 +42,30 @@ class HostedServiceTests {
         try (var out = Files.newOutputStream(temp.resolve("clients.p12"))) {
             trust(operator, other).store(out, password.toCharArray());
         }
-        run("runtime", null, this::ownerChecks);
+        refuse("runtime", "AAVSAR_DEPLOYMENT", "local", "Release archives cannot enter local mode");
+        refuse("runtime", "ZERNO_MAIL_MODE", "preview", "Local login and preview mail cannot be used");
+        refuse("runtime", "AAVSAR_TEST_FIXTURES", "true", "Fixture configuration is forbidden");
+        refuse("platform", "ZERNO_LOCAL_LOGIN", "true", "Local login and preview mail cannot be used");
         run("platform", operator, this::operatorChecks);
         // Restart with a replacement pin. Both certificates are still trusted at the TLS level.
         run("platform", other, () -> {
             try (var retired = client(operator,new CookieManager());
-                 var replacement = client(other,new CookieManager())) {
+                 var replacement = client(other,operatorCookies)) {
                 request(retired,"/login",null,null,403);
-                request(replacement,"/login",null,null,200);
+                requireCookie(operatorCookies, "ZERNOSESSION");
                 request(replacement,"/platform/session",null,null,302);
+                request(replacement,"/login",null,null,200);
+            }
+        });
+        run("runtime", null, this::ownerChecks);
+        run("runtime", null, () -> {
+            try (var returning = client(null, ownerCookies)) {
+                requireCookie(ownerCookies, "JSESSIONID");
+                request(returning,"/api/auth/me",null,null,401);
+                request(returning,"/api/venues",null,null,401);
+                signInOwner(returning);
+                var sessions = json.readTree(request(returning,"/api/auth/sessions",null,null,200).body());
+                assertEquals(1, sessions.get("devices").size());
             }
         });
     }
@@ -111,10 +130,7 @@ class HostedServiceTests {
 
     @FunctionalInterface interface Checks { void verify() throws Exception; }
 
-    private void run(String role, KeyStore pinned, Checks checks) throws Exception {
-        int port;
-        try (var probe = new ServerSocket(0,1,host)) { port = probe.getLocalPort(); }
-        origin = "https://127.0.0.1:" + port;
+    private ProcessBuilder release(String role, KeyStore pinned, int port) throws Exception {
         var cmd = new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java.exe").toString(),
                 "-jar",Path.of("target/aavsar-0.0.1-SNAPSHOT.jar").toAbsolutePath().toString());
         var env = cmd.environment();
@@ -141,8 +157,35 @@ class HostedServiceTests {
                     .digest(pinned.getCertificate(pinned.aliases().nextElement()).getEncoded())));
         }
         env.put("SPRING_APPLICATION_JSON",json.writeValueAsString(props));
+        return cmd.directory(temp.toFile()).redirectErrorStream(true);
+    }
+
+    // Start the same packaged application with just one setting changed.
+    // Require the intended guard message so unrelated startup failures never count as a pass.
+    private void refuse(String role, String flag, String value, String reason) throws Exception {
+        var cmd = release(role, operator, 0);
+        cmd.environment().put(flag, value);
+        Path log = temp.resolve(flag + ".log");
+        var process = cmd.redirectOutput(log.toFile()).start();
+        try {
+            assertTrue(process.waitFor(45, TimeUnit.SECONDS), flag);
+            assertNotEquals(0, process.exitValue(), flag);
+            var output = Files.readString(log);
+            assertTrue(output.contains(reason), flag);
+            assertFalse(output.contains("HikariPool") || output.contains("Tomcat started") ||
+                    output.contains("Aavsar Application Started Successfully"), flag);
+        } finally {
+            if (process.isAlive()) process.destroyForcibly().waitFor();
+        }
+    }
+
+    private void run(String role, KeyStore pinned, Checks checks) throws Exception {
+        int port;
+        try (var probe = new ServerSocket(0,1,host)) { port = probe.getLocalPort(); }
+        origin = "https://127.0.0.1:" + port;
+        var cmd = release(role, pinned, port);
         var log = Path.of("target/hosted-" + role + (pinned == other ? "-rotated" : "") + ".log").toAbsolutePath().toFile();
-        var process = cmd.directory(temp.toFile()).redirectErrorStream(true).redirectOutput(log).start();
+        var process = cmd.redirectOutput(log).start();
         try {
             long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
             while (true) {
@@ -159,12 +202,16 @@ class HostedServiceTests {
             process.destroy();
             if (!process.waitFor(10,TimeUnit.SECONDS)) process.destroyForcibly().waitFor();
         }
+        var output = Files.readString(log.toPath());
+        for (var marker : List.of(secret, password, ownerPassword, ownerAddress)) {
+            assertFalse(output.contains(marker), "Synthetic credential or owner address in service logs");
+        }
     }
 
     private HttpResponse<String> request(HttpClient client, String path, String body, String token, int expected)
             throws Exception {
         var req = HttpRequest.newBuilder(URI.create(origin + path)).timeout(Duration.ofSeconds(15));
-        if (body != null) req.header("Content-Type",path.equals("/login") ? "application/x-www-form-urlencoded" : "application/json")
+        if (body != null) req.header("Content-Type",path.endsWith("/login") ? "application/x-www-form-urlencoded" : "application/json")
                 .header("X-CSRF-TOKEN",token).POST(HttpRequest.BodyPublishers.ofString(body));
         var response = client.send(req.build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(expected,response.statusCode(),path);
@@ -177,15 +224,51 @@ class HostedServiceTests {
         assertFalse(header.contains("domain="));
     }
 
+    private void requireCookie(CookieManager cookies, String name) {
+        assertTrue(cookies.getCookieStore().get(URI.create(origin + "/")).stream()
+                .anyMatch(c -> name.equals(c.getName()) && c.getSecure() && !c.hasExpired()));
+    }
+
+    private void signInOwner(HttpClient owner) throws Exception {
+        String token = json.readTree(request(owner,"/api/auth/csrf",null,null,200).body()).get("token").asString();
+        var login = request(owner,"/api/auth/login",
+                "username=" + ownerAddress + "&password=" + ownerPassword,token,204);
+        cookie(login, "lax");
+        var profile = json.readTree(request(owner,"/api/auth/me",null,null,200).body());
+        assertTrue(ownerAddress.equals(profile.get("email").asString()));
+    }
+
     private void ownerChecks() throws Exception {
-        try (var owner = client(null, new CookieManager())) {
-            cookie(request(owner,"/api/auth/csrf",null,null,200),"lax");
+        // Seed a single invitation in the verified disposable cluster, without any SMTP or preview files.
+        String activation = UUID.randomUUID().toString();
+        try (var db = DriverManager.getConnection(System.getenv("DB_URL"), "postgres", System.getenv("PGPASSWORD"));
+             var seed = db.prepareStatement("""
+                 select public.platform_invite(?, 'Restart Hall', false, sha256(convert_to(?, 'UTF8')), 'preview')
+                 """)) {
+            seed.setString(1, ownerAddress);
+            seed.setString(2, activation);
+            try (var outcome = seed.executeQuery()) {
+                assertTrue(outcome.next() && outcome.getBoolean(1));
+            }
+        }
+        try (var owner = client(null, ownerCookies)) {
+            var csrf = request(owner,"/api/auth/csrf",null,null,200);
+            cookie(csrf,"lax");
+            String token = json.readTree(csrf.body()).get("token").asString();
             request(owner,"/api/venues",null,null,401);
+            String address = json.writeValueAsString(Map.of("email",ownerAddress));
+            request(owner,"/api/auth/register",json.writeValueAsString(
+                    Map.of("email",ownerAddress,"business","Restart Hall")),token,503);
+            request(owner,"/api/auth/forgot",address,token,503);
+            request(owner,"/api/auth/send-login-code",address,token,503);
+            request(owner,"/api/auth/activate",json.writeValueAsString(
+                    Map.of("code",activation,"password",ownerPassword)),token,201);
+            signInOwner(owner);
         }
     }
 
     private void operatorChecks() throws Exception {
-        var cookies = new CookieManager();
+        var cookies = operatorCookies;
         try (var missing = client(null,new CookieManager());
              var valid = client(operator,cookies);
              var wrong = client(other,cookies)) {
@@ -217,6 +300,12 @@ class HostedServiceTests {
             request(valid,"/logout","",token,302);
             cookies.getCookieStore().add(URI.create(origin),session);
             request(valid,"/platform/session",null,null,302);
+            // Leave a genuinely authenticated operator cookie for the process restart check.
+            var next = Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)").matcher(
+                    request(valid,"/login",null,null,200).body());
+            assertTrue(next.find());
+            request(valid,"/login",form+secret,next.group(1),302);
+            request(valid,"/platform/session",null,null,200);
         }
     }
 }

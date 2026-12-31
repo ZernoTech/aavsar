@@ -35,8 +35,9 @@ class PlatformTests {
 
     String send(String path,String body,String token,int expected) throws Exception {
         var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path));
+        if (token != null) req.header("X-CSRF-TOKEN", token);
         if(body!=null) req.header("Content-Type",path.equals("/login")?"application/x-www-form-urlencoded":"application/json")
-            .header("X-CSRF-TOKEN",token).POST(HttpRequest.BodyPublishers.ofString(body));
+            .POST(HttpRequest.BodyPublishers.ofString(body));
         var response=client.send(req.build(),HttpResponse.BodyHandlers.ofString());
         assertEquals(expected,response.statusCode(),path);
         return response.body();
@@ -57,6 +58,7 @@ class PlatformTests {
         var csrf=Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)").matcher(send("/login",null,null,200));
         assertTrue(csrf.find());
         matrix.expect(new AuthorizationMatrix.Session(client, port, csrf.group(1)), 302, AuthorizationMatrix.Group.PLATFORM);
+        send("/login","username=zerno&password=incorrect",null,403);
         send("/login","username=zerno&password="+URLEncoder.encode(System.getenv("ZERNO_SECRET"),"UTF-8"),csrf.group(1),302);
         var token=json.readTree(send("/platform/session",null,null,200)).get("token").asString();
         var landing = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/")).build(),
@@ -64,6 +66,10 @@ class PlatformTests {
         assertEquals(302, landing.statusCode());
         assertEquals("/platform.html", URI.create(landing.headers().firstValue("Location").orElseThrow()).getPath());
         matrix.operator(new AuthorizationMatrix.Session(client, port, token));
+        matrix.requireCsrf(client, port, AuthorizationMatrix.Group.PLATFORM);
+        send("/logout","",null,403);
+        send("/logout","",csrf.group(1),403);
+        send("/platform/session",null,null,200);
         send("/actuator/prometheus",null,null,403);
         String invites="/platform/invitations";
         String invite="{\"email\":\"demo@example.test\",\"business\":\"Demo Hall\",\"existing\":false,\"mode\":\"preview\"}";
