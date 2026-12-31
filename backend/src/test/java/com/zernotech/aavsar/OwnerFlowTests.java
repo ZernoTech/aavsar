@@ -24,6 +24,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
+import static com.zernotech.aavsar.AuthorizationMatrix.Grant.*;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties={"ZERNO_MAIL_MODE=preview", "server.address=127.0.0.1",
@@ -89,6 +90,14 @@ class OwnerFlowTests {
     @MockitoSpyBean(name="databaseProbe") HealthIndicator databaseProbe;
 
     @Test
+    void everyControllerHasAnAccessRule(
+            @org.springframework.beans.factory.annotation.Autowired
+            @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
+            org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping mappings) {
+        AuthorizationMatrix.checkInventory(mappings, false);
+    }
+
+    @Test
     void databaseFailureTakesOnlyReadinessDown() throws Exception {
         org.mockito.Mockito.doReturn(Health.down().withDetail("cause", "private-probe-error").build())
             .doCallRealMethod().when(databaseProbe).health();
@@ -145,6 +154,9 @@ class OwnerFlowTests {
         }
         var response = browser.send(req.build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(status, response.statusCode(), path);
+        if (firstBusiness != null && status == 200 && (path.equals("me") || path.equals("sessions"))) {
+            matrix.checkSecondBusiness(response.body(), privateMarker);
+        }
         return response;
     }
 
@@ -165,6 +177,8 @@ class OwnerFlowTests {
         }
         var response = browser.send(request.build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(status, response.statusCode(), method + suffix);
+        if (collectExamples && status / 100 == 2) matrix.record(method, suffix, body);
+        if (firstBusiness != null && status / 100 == 2) matrix.checkSecondBusiness(response.body(), privateMarker);
         return response.body();
     }
 
@@ -173,6 +187,54 @@ class OwnerFlowTests {
     private final UUID sharedReceiptKey = UUID.randomUUID();
     private UUID previousReceipt;
     private HttpClient secondDevice;
+    private final AuthorizationMatrix matrix = new AuthorizationMatrix();
+    private final String privateMarker = "Private-" + UUID.randomUUID();
+    private boolean collectExamples;
+    private UUID firstBusiness;
+    private String previousPackage, previousTask, previousItem, previousSupplier;
+
+    private AuthorizationMatrix.Session session() throws Exception {
+        String token = json.readTree(call("csrf", null, 200).body()).get("token").asString();
+        return new AuthorizationMatrix.Session(client, port, token);
+    }
+
+    private void checkEmployeeMatrix() throws Exception {
+        if (firstBusiness == null) return;
+        var before = TenantState.capture(admin, business);
+        matrix.employee(session());
+        before.assertUnchanged(admin);
+    }
+
+    private void checkPausedOwner() throws Exception {
+        if (firstBusiness == null) return;
+        var before = TenantState.capture(admin, business);
+        matrix.expect(session(), 403, AuthorizationMatrix.WORKSPACE);
+        call("me", null, 200);
+        call("sessions", null, 200);
+        before.assertUnchanged(admin);
+    }
+
+    private void checkInactiveStaff(String staffPath) throws Exception {
+        var invitation = json.readTree(api("POST", staffPath + "/access?action=invite", "{}", 200));
+        String password = UUID.randomUUID().toString();
+        String login = "username=" + invitation.get("login_id").asString() + "&password=" + password;
+        try (var device = browser()) {
+            call(device, "activate-staff", json.writeValueAsString(Map.of(
+                    "code", invitation.get("code").asString(), "password", password)), 201);
+            call(device, "login", login, 204);
+            call(device, "me", null, 200);
+            api("PUT", staffPath + "/active?active=false", "{}", 200);
+            call(device, "me", null, 403);
+            var before = TenantState.capture(admin, business);
+            String csrf = json.readTree(call(device, "csrf", null, 200).body()).get("token").asString();
+            matrix.employee(new AuthorizationMatrix.Session(device, port, csrf));
+            before.assertUnchanged(admin);
+            api("POST", staffPath + "/access?action=invite", "{}", 409);
+            call(device, "login", login, 401);
+            api("PUT", staffPath + "/active?active=true", "{}", 200);
+            call(device, "login", login, 401);
+        }
+    }
 
     @Test
     void independentOwnersKeepSeparateWorkspacesAcrossRequests() throws Exception {
@@ -431,7 +493,9 @@ class OwnerFlowTests {
     }
 
     @Test
-    void onboarding() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    void onboarding(CapturedOutput output) throws Exception {
+        TenantState firstState = null;
         call("me", null, 401);
         venues("GET", "", null, 401);
         String previousVenue = null;
@@ -441,6 +505,8 @@ class OwnerFlowTests {
         String previousQuote = null;
         String previousSlot = null;
         for (String source : new String[]{"SELF", "ADMIN"}) {
+            collectExamples = source.equals("SELF");
+            if (!collectExamples) matrix.anonymous(session());
             String email = UUID.randomUUID() + "@example.test";
             String password = "Garden9!" + UUID.randomUUID().toString().substring(0, 8);
             String login = "username=" + email + "&password=" + password;
@@ -470,6 +536,7 @@ class OwnerFlowTests {
             assertEquals("Trial", me.get("subscription_status").asString());
             assertTrue(me.get("renewal_requested_at").isNull());
             admin.update("update tenants set paid_until=now()-interval '1 day' where id=?",business);
+            checkPausedOwner();
             assertEquals("Expired",json.readTree(call("me",null,200).body()).get("subscription_status").asString());
             venues("GET","",null,403);
             call("renewal","{}",204);
@@ -482,6 +549,7 @@ class OwnerFlowTests {
             assertEquals("Grace period",json.readTree(call("me",null,200).body()).get("subscription_status").asString());
             venues("GET","",null,200);
             admin.update("update tenants set subscription_hold='Cancelled' where id=?",business);
+            checkPausedOwner();
             call("renewal","{}",403);
             venues("GET","",null,403);
             admin.update("update tenants set subscription_hold=null,paid_until=now()+interval '30 days',grace_until=null where id=?",business);
@@ -508,6 +576,12 @@ class OwnerFlowTests {
                 .format(java.time.format.DateTimeFormatter.ofPattern("ddMMyyyy"));
             assertEquals((source.equals("SELF")?"GH":"GH2")+"-"+stamp+"-0001",approval.get("number").asString());
             String location = "{\"name\":\"Rose\",\"address\":\"Lake Road\"}";
+            if (firstBusiness != null) {
+                var before = TenantState.capture(admin, business);
+                matrix.owner(session());
+                before.assertUnchanged(admin);
+                firstState.assertUnchanged(admin);
+            }
             String room = "{\"name\":\"Blue\",\"capacity\":250}";
             assertTrue(json.readTree(venues("GET", "", null, 200)).get("venues").isEmpty());
             if (previousVenue != null) {
@@ -516,6 +590,11 @@ class OwnerFlowTests {
                 venues("PATCH", previousHall, "{\"active\":false}", 404);
             }
             String venue = "/" + json.readTree(venues("POST", "", location, 201)).get("id").asString();
+            if (previousHall != null) {
+                String mixedHall = venue + previousHall.substring(previousHall.indexOf("/halls/"));
+                venues("PUT", mixedHall, room, 404);
+                venues("PATCH", mixedHall, "{\"active\":false}", 404);
+            }
             venues("POST", "", location, 409);
             venues("PUT", venue, location.replace("Lake","Park"), 204);
             venues("POST", venue + "/halls", room.replace("250","0"), 400);
@@ -542,6 +621,7 @@ class OwnerFlowTests {
                     {"name":"Gold","inclusions":"Lighting","total":7200.50,"active":true}
                     """;
             if (previousSlot != null) {
+                venues("PUT", base + "/slots/" + previousSlot, slot, 404);
                 venues("POST", base + "/slots/" + previousSlot + "/packages", rental, 404);
                 venues("GET", previousHall.substring(previousHall.indexOf("/halls/")) + "/pricing", null, 404);
             }
@@ -551,7 +631,9 @@ class OwnerFlowTests {
             venues("POST", base + "/slots", slot, 409);
             String slotPath = base + "/slots/" + previousSlot;
             String packages = slotPath + "/packages";
+            if (previousPackage != null) venues("PUT", packages + "/" + previousPackage, rental, 404);
             String pack = json.readTree(venues("POST", packages, rental, 201)).get("id").asString();
+            previousPackage = pack;
             venues("POST", packages, rental, 409);
             venues("PUT", packages + "/" + pack, rental.replace("7200.50","8800.75"), 204);
             var pricing = json.readTree(venues("GET", base + "/pricing", null, 200));
@@ -580,6 +662,9 @@ class OwnerFlowTests {
             assertTrue(json.readTree(api("GET","/contacts",null,200)).get("customers").isEmpty());
             String customer = json.readTree(api("POST","/contacts/customers",contact,201)).get("id").asString();
             api("POST","/contacts/customers",contact.replace("12345 67890","1234567890"),409);
+            String customerName = collectExamples ? privateMarker : "Second Customer";
+            api("PUT","/contacts/customers/"+customer,contact.replace("Sample Owner",customerName),204);
+            assertTrue(api("GET","/contacts",null,200).contains(customerName));
             String spaceId = hall.substring(hall.lastIndexOf('/')+1);
             String enquiry = """
                     {"customerId":"%s","event":"Wedding","guests":300,"start":"2027-04-12","end":"2027-04-13",
@@ -623,7 +708,14 @@ class OwnerFlowTests {
             previousHall = hall;
             call("logout", "", 204);
             call("me", null, 401);
+            if (collectExamples) {
+                matrix.requirePositiveExamples();
+                firstBusiness = business;
+                firstState = TenantState.capture(admin, firstBusiness);
+            }
         }
+        firstState.assertUnchanged(admin);
+        assertFalse(output.getAll().contains(privateMarker), "Customer data in captured application logs");
     }
 
     private void assertEnquiryRollback(String lead, String enquiry, String space) throws Exception {
@@ -813,6 +905,15 @@ class OwnerFlowTests {
         var list=json.readTree(api("GET","/bookings",null,200));
         assertEquals(2,list.get("bookings").size());
         String task=list.get("tasks").get(0).get("id").asString();
+        if (previousTask != null) {
+            var before = TenantState.capture(admin, business);
+            api("PUT",path+"/tasks/"+previousTask+"?done=true","{}",409);
+            api("PUT",path+"/tasks/"+previousTask+"/assignment","{\"staffId\":\""+firstStaff+"\"}",409);
+            api("PUT",path+"/tasks/"+task+"/assignment","{\"staffId\":\""+otherStaff+"\"}",409);
+            api("POST",path+"/tasks",assignment.formatted(otherStaff),409);
+            before.assertUnchanged(admin);
+        }
+        previousTask = task;
         assertEquals("2027-04-14",list.get("tasks").get(0).get("due_on").asString());
         api("PUT",path+"/tasks/"+task+"/assignment","{\"staffId\":\""+secondStaff+"\"}",200);
         api("PUT",directory+"/"+firstStaff+"/active?active=false","{}",200);
@@ -822,9 +923,18 @@ class OwnerFlowTests {
         assertEquals("Furniture & seating",list.get("items").get(0).get("category").asString());
         String item=list.get("items").get(0).get("id").asString();
         String stock=path+"/stock/"+item;
+        if (previousItem != null) {
+            var before = TenantState.capture(admin, business);
+            api("POST",path+"/reserve","{\"item\":\""+previousItem+"\",\"quantity\":1}",409);
+            api("POST",path+"/stock/"+previousItem+"/release","{}",409);
+            before.assertUnchanged(admin);
+        }
+        previousItem = item;
         api("POST",path+"/reserve","{\"item\":\""+item+"\",\"quantity\":21}",409);
         api("POST",path+"/reserve","{\"item\":\""+item+"\",\"quantity\":20}",200);
         String stageUrl="/employee"+path+"/stage";
+        api("POST",stock+"/release","{}",200);
+        api("POST",path+"/reserve","{\"item\":\""+item+"\",\"quantity\":20}",200);
         String prepare="{\"stage\":\"Preparing\"}";
         String start="{\"stage\":\"In progress\"}";
         String finishEvent="{\"stage\":\"Completed\"}";
@@ -842,11 +952,19 @@ class OwnerFlowTests {
         call("login",credentials,204);
         call("renewal","{}",403);
         admin.update("update tenants set subscription_hold='Suspended' where id=?",business);
+        if (firstBusiness != null) {
+            var before = TenantState.capture(admin, business);
+            matrix.expect(session(), 403, AuthorizationMatrix.WORKSPACE);
+            matrix.expect(session(), 403, AuthorizationMatrix.Group.EMPLOYEE);
+            before.assertUnchanged(admin);
+        }
         call("me",null,403);
         api("PUT","/employee/tasks/"+task,"{}",403);
         admin.update("update tenants set subscription_hold=null where id=?",business);
         var employee=json.readTree(call("me",null,200).body());
         assertEquals("STAFF",employee.get("role_code").asString());
+        AuthorizationMatrix.projection(employee);
+        checkEmployeeMatrix();
         call("sessions",null,403);
         assertEquals(1,employee.get("tasks").size());
         assertEquals(task,employee.get("tasks").get(0).get("id").asString());
@@ -855,6 +973,9 @@ class OwnerFlowTests {
         api("PUT",path+"/cost","{\"amount\":100,\"revision\":0}",403);
         api("GET","/contacts",null,403);
         api("PUT","/employee/tasks/"+UUID.randomUUID(),"{}",409);
+        api("PUT","/employee/tasks/"+task,"{}",200);
+        api("PUT","/employee/tasks/"+task,"{}",409);
+        api(ownerClient,"PUT",path+"/tasks/"+task+"?done=false","{}",200);
         String changeRole=directory+"/"+secondStaff+"/role";
         String change="{\"expected\":\"%s\",\"role\":\"%s\"}";
         api("GET","/bookings/security",null,403);
@@ -871,6 +992,7 @@ class OwnerFlowTests {
         assertEquals(secondStaff,activity.get(1).get("staff_id").asText());
         client=employeeClient;
         call("me",null,403);
+        checkEmployeeMatrix();
         call("login",credentials,204);
         client=ownerClient;
         api("PUT",changeRole,change.formatted("STAFF","OWNER"),400);
@@ -890,7 +1012,24 @@ class OwnerFlowTests {
             call("me",null,403);
             api("PUT","/employee/tasks/"+task,"{}",409);
             call("login",credentials,204);
+            // Ensure the month-to-date projection is exercised even years after the fixture dates.
+            if (role.equals("ACCOUNTS_VIEWER")) {
+                assertEquals(1,admin.update("update payments set received_on=(now() at time zone 'Asia/Kolkata')::date " +
+                        "where tenant_id=? and receipt_id=?", business, previousReceipt));
+            }
             var scoped=json.readTree(call("me",null,200).body());
+            switch (role) {
+                case "EVENT_MANAGER" -> AuthorizationMatrix.projection(scoped, TEAM);
+                case "STOCK_VIEWER" -> AuthorizationMatrix.projection(scoped, STOCK);
+                case "ACCOUNTS_VIEWER" -> AuthorizationMatrix.projection(scoped, COLLECTIONS);
+                case "STAFF" -> AuthorizationMatrix.projection(scoped);
+                default -> fail("Missing staff projection");
+            }
+            checkEmployeeMatrix();
+            if (role.equals("ACCOUNTS_VIEWER")) {
+                assertEquals(1, admin.update("update payments set received_on=date '2025-01-01' where tenant_id=? and receipt_id=?",
+                        business, previousReceipt));
+            }
             assertEquals(role,scoped.get("role_code").asString());
             assertEquals(role.equals("EVENT_MANAGER")?1:0,scoped.get("tasks").size());
             assertEquals(role.equals("STOCK_VIEWER"),scoped.get("stock").isArray());
@@ -920,6 +1059,8 @@ class OwnerFlowTests {
         call("me",null,403);
         call("login",credentials,204);
         var combined=json.readTree(call("me",null,200).body());
+        AuthorizationMatrix.projection(combined, TEAM, STOCK);
+        checkEmployeeMatrix();
         assertEquals("Floor lead",combined.get("role_name").asString());
         assertTrue(combined.get("stock").isArray());
         assertTrue(combined.get("collections").isNull());
@@ -935,7 +1076,11 @@ class OwnerFlowTests {
         api("PUT","/employee/tasks/"+task,"{}",200);
         client=ownerClient;
         var events=json.readTree(json.readTree(api("GET","/bookings",null,200)).get("tasks").get(0).get("timeline").asString());
-        assertEquals(3,events.size());
+        assertEquals(5,events.size());
+        assertEquals(secondStaff,events.get(4).get("actor").asString());
+        assertTrue(events.get(4).get("done").asBoolean());
+        assertEquals("Owner",events.get(3).get("label").asString());
+        assertFalse(events.get(3).get("done").asBoolean());
         assertEquals(secondStaff,events.get(0).get("actor").asString());
         assertFalse(events.get(1).get("done").asBoolean());
         assertEquals("Owner",events.get(1).get("label").asString());
@@ -947,6 +1092,8 @@ class OwnerFlowTests {
         call("me",null,403);
         call("login",credentials,204);
         var schedule=json.readTree(call("me",null,200).body());
+        AuthorizationMatrix.projection(schedule, TEAM, BOOKINGS);
+        checkEmployeeMatrix();
         assertTrue(schedule.get("stock").isNull() && schedule.get("quotations").isNull());
         assertEquals(1,schedule.get("bookings").size());
         assertFalse(schedule.get("manage_stages").asBoolean());
@@ -962,6 +1109,8 @@ class OwnerFlowTests {
         call("me",null,403);
         call("login",credentials,204);
         var prices=json.readTree(call("me",null,200).body());
+        AuthorizationMatrix.projection(prices, TEAM, QUOTATIONS);
+        checkEmployeeMatrix();
         assertTrue(prices.get("bookings").isNull()&&prices.get("collections").isNull());
         assertFalse(prices.get("quotations").isEmpty());
         for(var row:prices.get("quotations")) {
@@ -980,7 +1129,8 @@ class OwnerFlowTests {
         client=employeeClient;
         api("POST",stageUrl,prepare,409);
         call("login",credentials,204);
-        assertTrue(json.readTree(call("me",null,200).body()).get("manage_stages").asBoolean());
+        AuthorizationMatrix.projection(json.readTree(call("me",null,200).body()), TEAM, BOOKINGS, STAGES);
+        checkEmployeeMatrix();
         if(otherBooking==null) api("POST",stageUrl,prepare,200);
         else api("POST","/employee/bookings/"+otherBooking+"/stage",prepare,409);
         otherBooking=booked;
@@ -1008,8 +1158,12 @@ class OwnerFlowTests {
         api("POST",access+"revoke","{}",200);
         client=employeeClient;
         call("me",null,403);
+        checkEmployeeMatrix();
+        api("PUT","/employee/tasks/"+task,"{}",409);
+        api("POST",stageUrl,start,409);
         call("login",credentials,401);
         client=ownerClient;
+        if (firstBusiness != null) checkInactiveStaff(directory + "/" + secondStaff);
         assertEquals(true,json.readTree(api("GET","/bookings",null,200)).get("tasks").get(0).get("done").asBoolean());
 
         api("POST",stock+"/return","{\"returned\":19,\"damaged\":0,\"missing\":0,\"consumed\":0}",409);
@@ -1052,6 +1206,8 @@ class OwnerFlowTests {
             {"reference":"42B","quantity":2,"supplier":"%s","purchaseCost":450.25}
             """;
         api("POST",receiptPath,invoice.formatted(UUID.randomUUID()),409);
+        if (previousSupplier != null) api("POST",receiptPath,invoice.formatted(previousSupplier),409);
+        previousSupplier = supplier;
         api("POST",receiptPath,invoice.formatted(supplier),200);
         String repair="{\"kind\":\"damaged\",\"quantity\":1,\"previous\":0}";
         api("POST",stock+"/recover",repair.replace("damaged","consumed"),400);

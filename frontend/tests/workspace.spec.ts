@@ -1,4 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { strFromU8, unzipSync } from "fflate";
 
 function owner(id: string, name: string) {
   return {
@@ -75,6 +77,51 @@ test("Changing businesses on focus resets navigation and customer data", async (
   await expect(page.getByText(/Add a customer to record/)).toBeVisible();
   await expect(page.getByText("First customer", { exact: true })).toHaveCount(0);
 });
+
+for (const width of [390, 1280]) {
+  test(`Switching business isolates reports, print and downloads at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    const north = owner("north", "North Palace");
+    const south = owner("south", "South Palace");
+    let active = north;
+    await page.route("**/api/auth/me", route => route.fulfill({ json: active }));
+    await page.route("**/api/bookings/reports?*", route => route.fulfill({
+      json: {
+        days: 30, trend: [], costs: [], conversion: [], totals: [], collections: [],
+        spaces: [], inventory: [], team: [],
+        events: [{
+          id: active.id, event_name: active === north ? "North wedding" : "South reception",
+          spaces: "Hall", guests: 90, stage: "Confirmed", currency: "INR", agreed: 500, balance: 0,
+          starts: "2027-04-12 17:00", ends: "2027-04-13 01:00",
+        }],
+      },
+    }));
+    await page.goto("/");
+    const reports = page.getByRole("navigation").getByText("Reports");
+    await reports.click();
+    await expect(page.locator(".reports")).toContainText("North wedding");
+    active = south;
+    await focusWindow(page);
+    await expect(page.getByRole("heading", { name: south.name })).toBeVisible();
+    await expect(page.locator(".reports")).toHaveCount(0);
+    await reports.click();
+    await expect(page.locator(".reports")).toContainText("South reception");
+    for (const format of ["CSV", "Excel"]) {
+      const pending = page.waitForEvent("download");
+      await page.getByRole("button", { name: format, exact: true }).click();
+      const data = await readFile(await (await pending).path());
+      const content = format === "CSV" ? data.toString("utf8")
+        : Object.values(unzipSync(data)).map(file => strFromU8(file)).join("\n");
+      expect(content).toContain(south.name);
+      expect(content).toContain("South reception");
+      expect(content).not.toMatch(/North Palace|North wedding/);
+    }
+    await page.emulateMedia({ media: "print" });
+    const printed = await page.locator("body").innerText();
+    expect(printed).toContain("South reception");
+    expect(printed).not.toMatch(/North Palace|North wedding/);
+  });
+}
 
 test("Sign out cancels a pending background session check", async ({ page }) => {
   const profile = owner("one", "First Palace");

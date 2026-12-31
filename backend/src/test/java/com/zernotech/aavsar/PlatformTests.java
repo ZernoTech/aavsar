@@ -12,13 +12,21 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties={"ZERNO_MAIL_MODE=preview","LOCALAPPDATA=target/test-preview/${random.uuid}",
+        properties={"ZERNO_MAIL_MODE=preview","server.address=127.0.0.1","LOCALAPPDATA=target/test-preview/${random.uuid}",
                 "AAVSAR_METRICS_TOKEN="})
 @EnabledIfEnvironmentVariable(named="AAVSAR_PLATFORM_FIXTURES", matches="true")
 class PlatformTests {
     @Value("${local.server.port}") int port;
     HttpClient client=HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
     JsonMapper json=new JsonMapper();
+
+    @Test
+    void everyControllerHasAnAccessRule(
+            @org.springframework.beans.factory.annotation.Autowired
+            @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
+            org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping mappings) {
+        AuthorizationMatrix.checkInventory(mappings, true);
+    }
 
     @Test void platformProbes() throws Exception {
         MonitoringChecks.verifyProbes(client, port);
@@ -43,12 +51,19 @@ class PlatformTests {
     }
 
     @Test void approveOnce() throws Exception {
+        var matrix = new AuthorizationMatrix();
         send("/platform/invitations",null,null,302);
         send("/platform/businesses",null,null,302);
         var csrf=Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)").matcher(send("/login",null,null,200));
         assertTrue(csrf.find());
+        matrix.expect(new AuthorizationMatrix.Session(client, port, csrf.group(1)), 302, AuthorizationMatrix.Group.PLATFORM);
         send("/login","username=zerno&password="+URLEncoder.encode(System.getenv("ZERNO_SECRET"),"UTF-8"),csrf.group(1),302);
         var token=json.readTree(send("/platform/session",null,null,200)).get("token").asString();
+        var landing = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/")).build(),
+                HttpResponse.BodyHandlers.discarding());
+        assertEquals(302, landing.statusCode());
+        assertEquals("/platform.html", URI.create(landing.headers().firstValue("Location").orElseThrow()).getPath());
+        matrix.operator(new AuthorizationMatrix.Session(client, port, token));
         send("/actuator/prometheus",null,null,403);
         String invites="/platform/invitations";
         String invite="{\"email\":\"demo@example.test\",\"business\":\"Demo Hall\",\"existing\":false,\"mode\":\"preview\"}";
@@ -61,6 +76,11 @@ class PlatformTests {
         String pending=send(invites,null,null,200);
         assertTrue(pending.contains("Demo Hall") && pending.contains("preview"));
         assertFalse(pending.contains("code_digest"));
+        var envelope = json.readTree(pending);
+        assertEquals(java.util.Set.of("mode", "requests"), java.util.Set.copyOf(envelope.propertyNames()));
+        assertEquals(1, envelope.get("requests").size());
+        assertEquals(java.util.Set.of("email","business","source","issued_at","expires_at","delivery"),
+                java.util.Set.copyOf(envelope.get("requests").get(0).propertyNames()));
         assertTrue(send("/platform.html",null,null,200).contains("Approve renewal"));
         send("/api/bookings",null,null,403);
         String plan="{\"name\":\"Venue\",\"months\":1,\"inr\":999}";
@@ -80,10 +100,22 @@ class PlatformTests {
         send("/platform/approve",body,token,204);
         send("/platform/approve",body,token,409);
         var all=json.readTree(send("/platform/businesses",null,null,200));
+        assertEquals(2, all.size());
+        for (var company : all) {
+            assertEquals(java.util.Set.of("id","business","status","trial_end","paid_end","grace_end","requested",
+                    "history","current_plan","requested_plan","proposed_end"), java.util.Set.copyOf(company.propertyNames()));
+            for (var renewal : company.get("history")) {
+                assertEquals(java.util.Set.of("at","until","by","number","reference","plan"),
+                        java.util.Set.copyOf(renewal.propertyNames()));
+            }
+        }
         assertTrue(all.get(0).get("requested").isNull());
         assertEquals("Active",all.get(1).get("status").asString());
         assertEquals(1,all.get(1).get("history").size());
         assertTrue(all.get(1).get("history").get(0).get("number").asString().matches("RH-[0-9]{8}-0001"));
         assertEquals(0,all.get(0).get("history").size());
+        send("/logout","",token,302);
+        send("/platform/session",null,null,302);
+        send("/platform/businesses",null,null,302);
     }
 }

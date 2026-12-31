@@ -110,10 +110,16 @@ try {
         Assert-Step "Create $role role"
     }
     Write-Host 'Successful Flyway revision accepted for both roles.'
+    # Exercise the reader assertions and ROLLBACK before using the seed for HTTP tests.
+    psql.exe -Xq -w -v ON_ERROR_STOP=1 -f src/test/sql/tenant_isolation.sql
+    Assert-Step 'Check membership isolation'
     $fixture = (Get-Content src/test/sql/tenant_isolation.sql -Raw) -split 'SET LOCAL ROLE'
     if ($fixture.Count -lt 2) { throw 'Missing tenant fixture boundary' }
     ($fixture[0] + "UPDATE tenants SET renewal_requested_at=now() WHERE name='Rose Hall'; COMMIT;") | psql.exe -Xq -w -v ON_ERROR_STOP=1
     Assert-Step 'Seed sample businesses'
+    psql.exe -Xq -w -v ON_ERROR_STOP=1 -f src/test/sql/authorization.sql
+    Assert-Step 'Check service grants and runtime tenant isolation'
+    Write-Host 'Membership, service grants, row isolation and reused connection checks passed.'
 
     if ($HostedOnly) {
         .\mvnw.cmd -o -B '-DskipTests' package
