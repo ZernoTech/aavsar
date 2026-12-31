@@ -1,6 +1,7 @@
-param([string]$Root)
+param([string]$Root, [string]$PostgresBin)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\operations.ps1"
+if ($PostgresBin) { $tools = (Resolve-Path -LiteralPath $PostgresBin).Path }
 if (!$env:PGPORT -or $env:PGPORT -eq '5432' -or $Root -notmatch '\\qa-[a-f0-9]{32}$') { throw 'Expected disposable QA cluster' }
 $originalAppData = $env:LOCALAPPDATA
 try {
@@ -23,7 +24,30 @@ $folder = "$Root\archives"
 New-PrivateDirectory $folder
 $login = [guid]::NewGuid().ToString('N')
 $phrase = [guid]::NewGuid().ToString('N')
-New-BackupLogin $env:PGPORT $env:PGPASSWORD $login
+$fixtureAdmin = $env:PGPASSWORD
+New-BackupLogin $env:PGPORT $fixtureAdmin $login
+try {
+    $env:PGPASSWORD = $fixtureAdmin
+    Invoke-BackupTool psql @('-X','-w','-q','-U','postgres','-p',$env:PGPORT,'-d','aavsar_db',
+        '-c','GRANT UPDATE ON public.tenants TO aavsar_backup')
+    try {
+        Invoke-AavsarArchive -Folder $folder -Phrase $phrase -BackupPassword $login -SourcePort $env:PGPORT
+        throw 'Backup accepted an excessive grant.'
+    } catch {
+        if ($_.Exception.Message -notlike 'psql failed*') { throw }
+    }
+    if (Get-AavsarArchives $folder) { throw 'Archive created with an unsafe backup role.' }
+} finally {
+    $env:PGPASSWORD = $fixtureAdmin
+    try {
+        Invoke-BackupTool psql @('-X','-w','-q','-U','postgres','-p',$env:PGPORT,'-d','aavsar_db',
+            '-c','REVOKE UPDATE ON public.tenants FROM aavsar_backup')
+    } finally {
+        Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+        $fixtureAdmin = $null
+    }
+}
+Write-Host 'Backup login rejected excessive grants before dump.'
 $check = "$PSScriptRoot\..\..\src\test\sql\check_recovered_tenants.sql"
 Invoke-AavsarArchive -Folder $folder -Phrase $phrase -BackupPassword $login -SourcePort $env:PGPORT -FixtureCheck $check
 $file = (Get-AavsarArchives $folder).FullName

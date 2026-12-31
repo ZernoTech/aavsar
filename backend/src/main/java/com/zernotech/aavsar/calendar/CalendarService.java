@@ -37,14 +37,17 @@ class CalendarService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     }
 
-    private UUID[] lockActiveSpaces(Request input) {
+    private UUID[] lockActiveSpaces(Request input, boolean confirming) {
         validate(input.start(), input.end());
         // Lock all visible halls in database order in one round trip. Never accept
         // a partial selection if any hall was archived or belongs to another owner.
         var ids = input.spaces().toArray(UUID[]::new);
-        var locked = db.queryForList("""
-            select id from halls where active and id=any(?::uuid[]) order by id for share
-            """, UUID.class, (Object) ids);
+        // Competing writers must queue before inserting into the overlap exclusion
+        // index. NO KEY UPDATE conflicts with another confirmer but permits FK reads.
+        String lock = confirming ? " for no key update" : " for share";
+        var locked = db.queryForList(
+            "select id from halls where active and id=any(?::uuid[]) order by id" + lock,
+            UUID.class, (Object) ids);
         if (locked.size() != ids.length) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return locked.toArray(UUID[]::new);
     }
@@ -72,12 +75,12 @@ class CalendarService {
 
     public List<Map<String, Object>> check(Principal principal, Request input) {
         access.authorize(principal);
-        return events(input.start(), input.end(), lockActiveSpaces(input));
+        return events(input.start(), input.end(), lockActiveSpaces(input, false));
     }
 
     public Map<String, UUID> confirm(Principal principal, UUID enquiry, Request input) {
         access.authorize(principal);
-        var selected = lockActiveSpaces(input);
+        var selected = lockActiveSpaces(input, true);
         if (!Boolean.TRUE.equals(db.queryForObject("""
                 select exists(select from quotations q where q.enquiry_id=? and q.accepted_at is not null
                     and (q.offered_total=0 or exists(select from payments p where p.quote_id=q.id)))

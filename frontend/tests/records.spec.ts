@@ -94,8 +94,9 @@ test("An interrupted payment blocks retries until the ledger is checked", async 
       return route.abort();
     }
     const receipts = [{ receipt_id: "r1", sequence_no: 1, amount: 20000, balance_after: 70000,
-      method: "Cash", received_on: "2027-04-01", recorded_at: "2027-04-01" }];
-    if (writes) receipts.push({ ...receipts[0], receipt_id: "r2", sequence_no: 2, amount: 70000, balance_after: 0 });
+      method: "Cash", reference: "Advance <b>ledger</b>", received_on: "2027-04-01", recorded_at: "2027-04-01" }];
+    if (writes) receipts.push({ ...receipts[0], receipt_id: "r2", sequence_no: 2, amount: 70000,
+      reference: "Final only", balance_after: 0 });
     return route.fulfill({ json: { receipts, paid: writes ? 90000 : 20000, balance: writes ? 0 : 70000 } });
   });
   await page.getByRole("navigation").getByText("Bookings").click();
@@ -110,7 +111,15 @@ test("An interrupted payment blocks retries until the ledger is checked", async 
   await page.getByText("Refresh history").click();
   await expect(page.getByText("Paid in full")).toBeVisible();
   await page.getByText("View receipt #1").click();
-  await expect(page.locator(".quoteSheet")).toContainText("70,000.00");
+  await page.emulateMedia({ media: "print" });
+  const sheet = page.locator(".quoteSheet");
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toContainText("Advance received");
+  await expect(sheet).toContainText("20,000.00");
+  await expect(sheet).toContainText("70,000.00");
+  await expect(sheet).toContainText("Advance <b>ledger</b>");
+  await expect(sheet.locator("b").filter({ hasText: "ledger" })).toHaveCount(0);
+  await expect(sheet).not.toContainText("Final only");
   expect(writes).toBe(1);
 });
 

@@ -23,7 +23,8 @@ INSERT INTO enquiries(tenant_id,customer_id,event_name,start_date,end_date,guest
 SELECT c.tenant_id,c.id,u.email,day,day+1,100,'Phone','Negotiating','2029-04-01 10:00+05:30'
 FROM app_users u JOIN tenant_memberships m ON m.user_id=u.id
 JOIN customers c ON c.tenant_id=m.tenant_id
-CROSS JOIN (SELECT date '2029-04-12' AS day UNION ALL SELECT date '2029-05-12' WHERE :users=50) dates
+CROSS JOIN (SELECT date '2029-04-12' AS day UNION ALL SELECT date '2029-05-12' WHERE :users=50
+           UNION ALL SELECT date '2029-06-12' + n FROM generate_series(0,9,3) n) dates
 WHERE u.email LIKE 'load%@example.test';
 INSERT INTO quotations(tenant_id,enquiry_id,revision,accepted_at,currency,snapshot,standard_total,offered_total)
 SELECT tenant_id,id,1,created_at,'INR','{"items":[]}',1000,1000 FROM enquiries WHERE status='Negotiating';

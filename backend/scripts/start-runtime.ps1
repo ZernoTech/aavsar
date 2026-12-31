@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Set-Location "$PSScriptRoot/.."
 $env:SPRING_PROFILES_ACTIVE = 'runtime'
+$env:AAVSAR_DEPLOYMENT = 'local'
 $env:DB_URL = 'jdbc:postgresql://127.0.0.1:5432/aavsar_db'
 $env:DB_USERNAME = 'aavsar_runtime'
 $env:SERVER_PORT = '8082'

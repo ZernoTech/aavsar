@@ -63,10 +63,11 @@ class PaymentService {
 
     private Optional<UUID> existingReceipt(Payment payment, String reference) {
         var rows = db.queryForList("""
-            select receipt_id,quote_id=? and amount=? and received_on=? and method=? and reference=? as identical
+            select receipt_id,quote_id=? and amount=? and received_on=? and method=? and reference=?
+                and sequence_no - 1 = ? as identical
             from payments where request_id=?
             """, payment.quoteId(), payment.amount(), payment.receivedOn(), payment.method(),
-                reference, payment.requestId());
+                reference, payment.previous(), payment.requestId());
         if (rows.isEmpty()) return Optional.empty();
         if (!Boolean.TRUE.equals(rows.getFirst().get("identical"))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);

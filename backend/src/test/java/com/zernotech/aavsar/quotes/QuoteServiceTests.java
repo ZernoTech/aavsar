@@ -38,6 +38,16 @@ class QuoteServiceTests {
     }
 
     @Test
+    void standardTotalAllowsTheLastPaisaButRejectsOneMore() {
+        var line = new QuoteService.Item(null, "Equipment", 10000, new BigDecimal("9999999999.99"));
+        var atLimit = offer(line, new QuoteService.Item(null, "Setup", 1, new BigDecimal("99.99")));
+        assertEquals(new BigDecimal("99999999999999.99"), QuoteService.standardTotal(atLimit, List.of()));
+        var aboveLimit = offer(line, new QuoteService.Item(null, "Setup", 1, new BigDecimal("100.00")));
+        var ex = assertThrows(ResponseStatusException.class, () -> QuoteService.standardTotal(aboveLimit, List.of()));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+    }
+
+    @Test
     void rejectsTotalsThatExceedDatabasePrecision() {
         var quote = offer(new QuoteService.Item(null, "Equipment", 1000000, new BigDecimal("100000000")));
         var ex = assertThrows(ResponseStatusException.class, () -> QuoteService.standardTotal(quote, List.of()));

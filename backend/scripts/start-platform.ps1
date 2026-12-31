@@ -31,6 +31,7 @@ if ($ChangePassword -or !(Test-Path -LiteralPath $file)) {
 if ($SetupOnly) { return }
 Set-Location "$PSScriptRoot/.."
 $env:SPRING_PROFILES_ACTIVE = 'platform'
+$env:AAVSAR_DEPLOYMENT = 'local'
 $env:DB_URL = 'jdbc:postgresql://127.0.0.1:5432/aavsar_db'
 $env:SERVER_ADDRESS = '127.0.0.1'
 $env:ZERNO_LOCAL_LOGIN = "true"

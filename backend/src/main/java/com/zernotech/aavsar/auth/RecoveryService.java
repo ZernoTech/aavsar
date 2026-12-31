@@ -45,7 +45,7 @@ class RecoveryService {
     record Reset(@NotBlank @Email @Size(max=254) String email, @NotNull UUID challenge,
                  @NotBlank @Pattern(regexp="[0-9]{6}") String code,
                  @OwnerPassword String password,
-                 @NotBlank @Size(min=8,max=16) String confirm) {}
+                 @NotBlank @Size(max=256) String confirm) {}
 
     private boolean preview(String email) {
         String mode = env.getProperty("ZERNO_MAIL_MODE","");

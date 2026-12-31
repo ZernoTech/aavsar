@@ -10,7 +10,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice(assignableTypes = {OwnerController.class, WebsiteRegistration.class, OwnerRecovery.class})
 class AuthenticationInputErrors {
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
-    ResponseEntity<Void> badCredentialsInput() {
+    ResponseEntity<Void> badCredentialsInput(Exception exception) {
+        if (exception instanceof MethodArgumentNotValidException invalid
+                && invalid.getBindingResult().getFieldErrors("password").stream()
+                        .anyMatch(error -> "OwnerPassword".equals(error.getCode()))) {
+            return ResponseEntity.badRequest().header("X-Aavsar-Password-Policy","rejected").build();
+        }
         return ResponseEntity.badRequest().build();
     }
 }

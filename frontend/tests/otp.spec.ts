@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const email = "owner@example.test";
-const password = "Example9!";
+const password = "garden lanterns by the lake";
 const challenge = "e156690e-9548-45e3-9529-8f0448207311";
 const code = "012345";
 
@@ -30,6 +30,13 @@ for (const flow of ["login", "register", "reset"] as const) {
     let resets = 0;
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const codeField = page.getByLabel(/6-digit email code/);
+    const expectPrivate = async () => {
+      const persisted = await page.evaluate(() =>
+        JSON.stringify([location.href, localStorage, sessionStorage]));
+      for (const value of [email, password, challenge, code, "csrf-fixture-token"]) {
+        expect(persisted.includes(value) || persisted.includes(encodeURIComponent(value))).toBe(false);
+      }
+    };
     await page.route("**/api/**", async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
@@ -39,8 +46,8 @@ for (const flow of ["login", "register", "reset"] as const) {
           ? route.fulfill({ json: { id: "test", name: "Test Hall", role_code: "OWNER", subscription_status: "Expired" } })
           : route.fulfill({ status: 401 });
       }
-      if (path === "/api/auth/csrf") return route.fulfill({ json: { token: "test" } });
-      expect(request.headers()["x-csrf-token"]).toBe("test");
+      if (path === "/api/auth/csrf") return route.fulfill({ json: { token: "csrf-fixture-token" } });
+      expect(request.headers()["x-csrf-token"]).toBe("csrf-fixture-token");
       const body = request.postDataJSON();
       switch (path) {
         case "/api/auth/register":
@@ -82,6 +89,7 @@ for (const flow of ["login", "register", "reset"] as const) {
     await page.getByLabel("Owner email", { exact: true }).fill(email);
     await button({ login: "Send sign-in code", register: "Send verification code", reset: "Send reset code" }[flow]).click();
     await expect(page.getByRole("button", { name: /Resend in/ })).toBeDisabled();
+    await expectPrivate();
     if (flow === "login") {
       await codeField.fill("111111");
       await button("Verify and sign in").click();
@@ -93,7 +101,7 @@ for (const flow of ["login", "register", "reset"] as const) {
       await page.getByLabel("New password", { exact: true }).fill(password);
       if (flow === "reset") {
         const confirm = page.getByLabel("Confirm new password", { exact: true });
-        await confirm.fill("Different8!");
+        await confirm.fill("a different passphrase");
         await button("Reset password").click();
         await expect(page.getByRole("status")).toContainText("don’t match");
         expect(resets).toBe(0);
@@ -102,10 +110,12 @@ for (const flow of ["login", "register", "reset"] as const) {
         await expect(page.getByRole("status")).toContainText("Password changed");
         expect(resets).toBe(1);
         await expect(button("Sign in")).toBeVisible();
+        await expectPrivate();
         return;
       }
       await button("Start 30-day trial").click();
     }
     await expect(page.getByRole("heading", { name: "Test Hall" })).toBeVisible();
+    await expectPrivate();
   });
 }

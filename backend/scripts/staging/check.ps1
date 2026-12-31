@@ -1,5 +1,6 @@
 # Run in a dedicated Windows PowerShell process via Check Aavsar Staging.cmd.
 # No host, credentials or backup paths are accepted from the operator.
+param([string]$PostgresBin)
 $ErrorActionPreference = 'Stop'
 if ($MyInvocation.InvocationName -eq '.') { throw 'Run the staging launcher in a separate process.' }
 $backend = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -9,6 +10,7 @@ Get-ChildItem Env: | Where-Object {
     $_.Name -match '^(PG|DB_|SPRING_|SERVER_|MANAGEMENT_|ZERNO_|AAVSAR_|FLYWAY_|LOGGING_|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS)'
 } | ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" }
 . "$backend\scripts\backup\operations.ps1"
+if ($PostgresBin) { $tools = (Resolve-Path -LiteralPath $PostgresBin).Path }
 . "$PSScriptRoot\services.ps1"
 foreach ($program in 'java.exe','keytool.exe','npm.cmd',$node,"$tools\pg_ctl.exe","$tools\psql.exe") {
     Get-Command $program -ErrorAction Stop | Out-Null
@@ -48,6 +50,7 @@ try {
     }
     Remove-Item Env:PGPASSWORD
     $env:SERVER_ADDRESS = '127.0.0.1'
+    $env:AAVSAR_DEPLOYMENT = 'local'
     $env:ZERNO_MAIL_MODE = 'preview'
     $env:DB_URL = "jdbc:postgresql://127.0.0.1:$($env:PGPORT)/aavsar_db"
     $env:SPRING_PROFILES_ACTIVE = 'migration'
@@ -56,6 +59,8 @@ try {
     New-Item -ItemType Directory -Path "$root\backend","$root\frontend\public" -Force | Out-Null
     Copy-Item -LiteralPath "$backend\.mvn","$backend\mvnw.cmd","$backend\pom.xml","$backend\src" -Destination "$root\backend" -Recurse
     Copy-Item -LiteralPath "$frontend\public\aavsar-logo.webp" -Destination "$root\frontend\public"
+    # Mark only the disposable build. The release JAR rejects local mode.
+    New-Item -ItemType File -Path "$root\backend\src\main\resources\aavsar-rehearsal-only" | Out-Null
     Set-Location "$root\backend"
     & .\mvnw.cmd -o -q '-Dtest=AavsarApplicationTests' '-Dlogging.level.root=WARN' package
     if ($LASTEXITCODE) { throw 'Flyway or packaging failed. Check the Maven output and offline cache.' }
@@ -74,7 +79,11 @@ try {
         $prompt = "\password aavsar_$role"
         if (!$sql.Contains($prompt)) { throw "Missing $role password step." }
         $secret = if ($role -eq 'runtime') { $runtime } else { $platform }
-        $sql.Replace($prompt, "ALTER ROLE aavsar_$role PASSWORD '$secret';") | & "$tools\psql.exe" -Xqw -v ON_ERROR_STOP=1 | Out-Null
+        # psql resolves \ir relative to the working directory for piped scripts.
+        Push-Location -LiteralPath "$backend\scripts"
+        try {
+            $sql.Replace($prompt, "ALTER ROLE aavsar_$role PASSWORD '$secret';") | & "$tools\psql.exe" -Xqw -v ON_ERROR_STOP=1 | Out-Null
+        } finally { Pop-Location }
         if ($LASTEXITCODE) { throw "Staging role setup failed for $role." }
     }
     New-BackupLogin $env:PGPORT $admin $backup
