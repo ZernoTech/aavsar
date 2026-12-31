@@ -79,6 +79,56 @@ test("Changing businesses on focus resets navigation and customer data", async (
 });
 
 for (const width of [390, 1280]) {
+  test(`Report downloads preserve financial amounts and literal text at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    const labels = ["=1+2", "  +3", "-7", "@Example", 'Hall "A", <b>Tea & lunch</b>'];
+    await page.route("**/api/auth/me", route => route.fulfill({ json: owner("one", "Ledger Hall") }));
+    await page.route("**/api/bookings/reports?*", route => route.fulfill({ json: {
+      days: 2, trend: [], costs: [], conversion: [], spaces: [], inventory: [], team: [],
+      totals: [{ currency: "INR", agreed: 250.25, collected: 125.25, balance: 125 }],
+      collections: [{ currency: "INR", method: "Cash", amount: 125.25, receipts: 1 }],
+      events: labels.map((name, index) => ({
+        id: "event-" + index, event_name: name, spaces: "Hall", guests: 8,
+        stage: "Confirmed", currency: "INR", agreed: 50.05, balance: 25,
+        starts: "2027-04-12 17:00", ends: "2027-04-13 01:00",
+      })),
+    } }));
+    await page.goto("/");
+    await page.getByRole("navigation").getByText("Reports").click();
+    const report = page.locator(".reports");
+    await expect(report).toContainText(labels[4]);
+    await expect(report.locator("b").filter({ hasText: "Tea & lunch" })).toHaveCount(0);
+    const download = async (format: string) => {
+      const pending = page.waitForEvent("download");
+      await page.getByRole("button", { name: format, exact: true }).click();
+      const file = await pending;
+      expect(file.suggestedFilename()).toMatch(/^Aavsar-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}\.(csv|xlsx)$/);
+      return readFile(await file.path());
+    };
+    const csv = (await download("CSV")).toString("utf8").split("\r\n");
+    for (const [i, value] of labels.entries()) {
+      const literal = i < 4 ? "'" + value : value.replaceAll('"', '""');
+      expect(csv).toContain(`"Events","${i + 1}","event name","${literal}"`);
+    }
+    expect(csv).toContain('"Payments","1","amount","125.25"');
+    expect(csv).toContain('"Totals","1","balance","125"');
+    const files = unzipSync(await download("Excel"));
+    const sheets = Object.entries(files).filter(([name]) => name.startsWith("xl/worksheets/"))
+      .map(([, file]) => strFromU8(file));
+    expect(sheets.length).toBeGreaterThan(0);
+    for (const sheet of sheets) expect(sheet).not.toMatch(/<f(?:\s|>)/);
+    const events = sheets.find(xml => xml.includes("event name"));
+    for (const value of labels.slice(0, 4)) {
+      expect(events).toContain(`t="inlineStr"><is><t xml:space="preserve">${value}</t></is>`);
+    }
+    expect(events).toContain("Hall &quot;A&quot;, &lt;b&gt;Tea &amp; lunch&lt;/b&gt;");
+    expect(sheets.find(xml => xml.includes(">receipts<"))).toContain("<v>125.25</v>");
+    await page.emulateMedia({ media: "print" });
+    const text = await report.innerText();
+    expect(text).toContain(labels[4]);
+    expect(text).toContain("125.25");
+  });
+
   test(`Switching business isolates reports, print and downloads at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     const north = owner("north", "North Palace");

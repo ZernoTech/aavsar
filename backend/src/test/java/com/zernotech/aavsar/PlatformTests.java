@@ -51,6 +51,36 @@ class PlatformTests {
         assertTrue(send("/login",body,csrf.group(1),429).contains("Too many"));
     }
 
+    @Test void fractionalPlanDurationsAndCapacitiesAreRejected() throws Exception {
+        var csrf = Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)").matcher(send("/login",null,null,200));
+        assertTrue(csrf.find());
+        send("/login","username=zerno&password="+URLEncoder.encode(System.getenv("ZERNO_SECRET"),"UTF-8"),csrf.group(1),302);
+        var initial = json.readTree(send("/platform/session",null,null,200));
+        String token = initial.get("token").asString();
+        String name = "Test-" + java.util.UUID.randomUUID();
+        String plan = """
+            {"name":"%s","months":1,"inr":450.25,"spaces":3,"staff":5}
+            """.formatted(name);
+        try {
+            for (String value : java.util.List.of("0","-1","450.255","10000000000.00")) {
+                send("/platform/plans", plan.replace("450.25",value), token, 400);
+            }
+            for (String invalid : new String[]{plan.replace(":1,", ":1.5,"), plan.replace(":3,", ":3.5,"),
+                    plan.replace(":5}", ":5.5}")}) {
+                send("/platform/plans", invalid, token, 400);
+            }
+            assertEquals(initial.get("plans"),json.readTree(send("/platform/session",null,null,200)).get("plans"));
+        } finally {
+            // A regression must not change which plans are offered to subsequent fixture owners.
+            for (var row : json.readTree(send("/platform/session",null,null,200)).get("plans")) {
+                if (name.equals(row.get("name").asString())) {
+                    send("/platform/plans/"+row.get("id").asString()+"/archive","{}",token,204);
+                }
+            }
+            send("/logout","",token,302);
+        }
+    }
+
     @Test void approveOnce() throws Exception {
         var matrix = new AuthorizationMatrix();
         send("/platform/invitations",null,null,302);
@@ -101,9 +131,18 @@ class PlatformTests {
         var row=json.readTree(send("/platform/businesses",null,null,200)).get(0);
         assertEquals("Rose Hall",row.get("business").asString());
         String body=json.writeValueAsString(java.util.Map.of("id",row.get("id"),"requested",row.get("requested"),
-            "through",LocalDate.now().plusYears(1).toString(),"reference",""));
+            "through",LocalDate.now().plusYears(1).toString(),"reference","  Desk-1  ",
+            "approved_by","untrusted","number","client-number","plan","client-plan"));
         send("/platform/approve",body,"bad",403);
-        send("/platform/approve",body,token,204);
+        // Two tabs submit the same pending renewal. Only the first may consume it.
+        var approval = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/platform/approve"))
+            .timeout(java.time.Duration.ofSeconds(15))
+            .header("X-CSRF-TOKEN",token).header("Content-Type","application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        var first = client.sendAsync(approval,HttpResponse.BodyHandlers.discarding());
+        var second = client.sendAsync(approval,HttpResponse.BodyHandlers.discarding());
+        assertEquals(java.util.List.of(204,409),java.util.stream.Stream.of(first,second)
+            .map(result -> result.join().statusCode()).sorted().toList());
         send("/platform/approve",body,token,409);
         var all=json.readTree(send("/platform/businesses",null,null,200));
         assertEquals(2, all.size());
@@ -118,7 +157,11 @@ class PlatformTests {
         assertTrue(all.get(0).get("requested").isNull());
         assertEquals("Active",all.get(1).get("status").asString());
         assertEquals(1,all.get(1).get("history").size());
-        assertTrue(all.get(1).get("history").get(0).get("number").asString().matches("RH-[0-9]{8}-0001"));
+        var entry = all.get(1).get("history").get(0);
+        assertTrue(entry.get("number").asString().matches("RH-[0-9]{8}-0001"));
+        assertEquals("zerno",entry.get("by").asString());
+        assertEquals("Desk-1",entry.get("reference").asString());
+        assertEquals(row.get("requested_plan"),entry.get("plan"));
         assertEquals(0,all.get(0).get("history").size());
         send("/logout","",token,302);
         send("/platform/session",null,null,302);

@@ -66,6 +66,7 @@ class HostedServiceTests {
                 signInOwner(returning);
                 var sessions = json.readTree(request(returning,"/api/auth/sessions",null,null,200).body());
                 assertEquals(1, sessions.get("devices").size());
+                verifyReceiptAfterRestart(returning);
             }
         });
     }
@@ -264,6 +265,7 @@ class HostedServiceTests {
             request(owner,"/api/auth/activate",json.writeValueAsString(
                     Map.of("code",activation,"password",ownerPassword)),token,201);
             signInOwner(owner);
+            recordAdvance(owner);
         }
     }
 
@@ -286,6 +288,9 @@ class HostedServiceTests {
             String token = json.readTree(request(valid,"/platform/session",null,null,200).body()).get("token").asString();
             request(wrong,"/platform/session",null,null,403);
             request(valid,"/api/bookings",null,null,403);
+            request(valid,"/platform/plans","""
+                {"name":"Test term","months":1.5,"inr":450.25}
+                """,token,400);
             String directory = "/platform/businesses";
             var row = json.readTree(request(valid,directory,null,null,200).body()).get(0);
             assertEquals("Rose Hall",row.get("business").asString());
@@ -307,5 +312,46 @@ class HostedServiceTests {
             request(valid,"/login",form+secret,next.group(1),302);
             request(valid,"/platform/session",null,null,200);
         }
+    }
+
+    private record Advance(String path, String body, String receiptId) {}
+    private Advance advance;
+
+    private void recordAdvance(HttpClient owner) throws Exception {
+        String token = json.readTree(request(owner,"/api/auth/csrf",null,null,200).body()).get("token").asString();
+        var customer = json.readTree(request(owner,"/api/contacts/customers","""
+            {"name":"Example customer","phone":"1234567890","email":""}
+            """,token,201).body()).get("id").asString();
+        var enquiry = json.readTree(request(owner,"/api/contacts/enquiries","""
+            {"customerId":"%s","event":"Wedding","guests":100,"start":"2027-04-12","end":"2027-04-13",
+             "status":"New","source":"Walk-in","notes":"","spaces":[]}
+            """.formatted(customer),token,201).body()).get("id").asString();
+        String quotes = "/api/quotes/" + enquiry;
+        String offer = """
+            {"previous":0,"currency":"INR","items":[{"description":"Hall","quantity":2,"rate":125.30}],
+             "total":200.05,"terms":"Two days","note":""}
+            """;
+        request(owner,quotes,offer.replace("\"quantity\":2","\"quantity\":2.5"),token,400);
+        request(owner,quotes,offer,token,201);
+        request(owner,quotes + "/1/accept","{}",token,204);
+        var quote = json.readTree(request(owner,quotes,null,null,200).body()).get("history").get(0);
+        String path = "/api/payments/" + enquiry;
+        String body = """
+            {"quoteId":"%s","requestId":"%s","previous":0,"amount":"100.01",
+             "receivedOn":"2025-01-01","method":"Cash","reference":"Desk-1"}
+            """.formatted(quote.get("id").asString(), UUID.randomUUID());
+        request(owner,path,body.replace("\"previous\":0","\"previous\":0.5"),token,400);
+        var receipt = json.readTree(request(owner,path,body,token,200).body());
+        advance = new Advance(path,body,receipt.get("receipt_id").asString());
+    }
+
+    private void verifyReceiptAfterRestart(HttpClient owner) throws Exception {
+        String token = json.readTree(request(owner,"/api/auth/csrf",null,null,200).body()).get("token").asString();
+        var retry = json.readTree(request(owner,advance.path(),advance.body(),token,200).body());
+        assertEquals(advance.receiptId(),retry.get("receipt_id").asString());
+        var ledger = json.readTree(request(owner,advance.path(),null,null,200).body());
+        assertEquals(1,ledger.get("receipts").size());
+        assertEquals(new java.math.BigDecimal("100.01"),ledger.get("paid").decimalValue());
+        assertEquals(new java.math.BigDecimal("100.04"),ledger.get("balance").decimalValue());
     }
 }

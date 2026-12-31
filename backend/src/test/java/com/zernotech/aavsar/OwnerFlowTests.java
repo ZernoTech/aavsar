@@ -943,6 +943,11 @@ class OwnerFlowTests {
             before.assertUnchanged(admin);
         }
         previousItem = item;
+        var beforeReservation = TenantState.capture(admin,business);
+        for (String units : java.util.List.of("0","-1","1000001")) {
+            api("POST",path+"/reserve","{\"item\":\""+item+"\",\"quantity\":"+units+"}",400);
+        }
+        beforeReservation.assertUnchanged(admin);
         api("POST",path+"/reserve","{\"item\":\""+item+"\",\"quantity\":21}",409);
         api("POST",path+"/reserve","{\"item\":\""+item+"\",\"quantity\":20}",200);
         String stageUrl="/employee"+path+"/stage";
@@ -1219,6 +1224,12 @@ class OwnerFlowTests {
         String invoice="""
             {"reference":"42B","quantity":2,"supplier":"%s","purchaseCost":450.25}
             """;
+        var beforeDelivery = TenantState.capture(admin,business);
+        api("POST",receiptPath,invoice.formatted(supplier).replace("\"quantity\":2","\"quantity\":2.5"),400);
+        for (String value : java.util.List.of("-0.01","0.001","10000000000.00")) {
+            api("POST",receiptPath,invoice.formatted(supplier).replace("450.25",value),400);
+        }
+        beforeDelivery.assertUnchanged(admin);
         api("POST",receiptPath,invoice.formatted(UUID.randomUUID()),409);
         if (previousSupplier != null) api("POST",receiptPath,invoice.formatted(previousSupplier),409);
         previousSupplier = supplier;
@@ -1241,7 +1252,12 @@ class OwnerFlowTests {
         assertEquals(0,analytics.get("trend").get(1).get("sales").asInt());
         var comparison=json.readTree(api("GET",reports+"2028-04-01&to=2028-04-30&summary=true",null,200));
         assertEquals(500,comparison.get("trend").get(0).get("previous_sales").asInt());
-        api("PUT",path+"/cost","{\"amount\":-1,\"revision\":0}",400);
+        var beforeCost = TenantState.capture(admin,business);
+        api("PUT",path+"/cost","{\"amount\":125.25,\"revision\":0.5}",400);
+        for (String value : java.util.List.of("-1","125.255","100000000000000.00")) {
+            api("PUT",path+"/cost","{\"amount\":"+value+",\"revision\":0}",400);
+        }
+        beforeCost.assertUnchanged(admin);
         String costBody="{\"amount\":125.25,\"revision\":0}";
         api("PUT",path+"/cost",costBody,200);
         api("PUT",path+"/cost",costBody,409);
@@ -1257,7 +1273,12 @@ class OwnerFlowTests {
             api("PUT",foreignExpense,sheet,404);
         }
         foreignExpense=path+"/expenses";
-        api("PUT",foreignExpense,sheet.replace("25.25","-1"),400);
+        var beforeLines = TenantState.capture(admin,business);
+        for (String value : java.util.List.of("-1","0","25.255","99999999999999.99")) {
+            // Even a valid single line must be rejected when the sum exceeds the ledger's precision.
+            api("PUT",foreignExpense,sheet.replace("25.25",value),400);
+        }
+        beforeLines.assertUnchanged(admin);
         api("PUT",foreignExpense,sheet,200);
         api("PUT",foreignExpense,sheet,409);
         api("PUT",path+"/cost","{\"amount\":10,\"revision\":2}",409);
@@ -1280,7 +1301,11 @@ class OwnerFlowTests {
             {"id":"%s","category":"Rent","description":"Premises","payee":"","currency":"%s","amount":100,
              "first":"2027-01-31","frequency":"Monthly","last":"2027-04-30"}
             """.formatted(previousRent,currency);
-        api("POST",op,rent.replace(":100",":-1"),400);
+        var beforeRent = TenantState.capture(admin,business);
+        for (String value : java.util.List.of("-1","0","100.001","100000000000000.00")) {
+            api("POST",op,rent.replace(":100",":"+value),400);
+        }
+        beforeRent.assertUnchanged(admin);
         api("POST",op,rent,200);
         api("POST",op,rent,409);
         var statement=json.readTree(api("GET",periodOp,null,200));
@@ -1326,7 +1351,22 @@ class OwnerFlowTests {
         assertFalse(receiptsReport.get("spaces").isEmpty());
         for (var spaceRow : receiptsReport.get("spaces"))
             assertEquals(0.0,spaceRow.get("hours").asDouble());
-        assertTrue(receiptsReport.get("totals").get(0).get("collected").asDouble()>=600);
+        // Include both advances, including the one on the cancelled booking, exactly once.
+        assertEquals(1,receiptsReport.get("totals").size());
+        var total = receiptsReport.get("totals").get(0);
+        assertEquals("INR",total.get("currency").asString());
+        assertEquals(18100.00,total.get("collected").asDouble());
+        assertEquals(2,receiptsReport.get("collections").size());
+        for (var collection : receiptsReport.get("collections")) {
+            String method = collection.get("method").asString();
+            assertTrue(java.util.Set.of("Cash","UPI").contains(method));
+            assertEquals(3,collection.get("receipts").asInt());
+            assertEquals(method.equals("Cash") ? 600.00 : 17500.00,collection.get("amount").asDouble());
+        }
+        var stored = admin.queryForObject("""
+            select sum(amount) from payments where tenant_id=? and received_on=date '2025-01-01'
+            """, java.math.BigDecimal.class,business);
+        assertEquals(new java.math.BigDecimal("18100.00"),stored);
     }
 
     String payment(String q,int previous,int amount) {
